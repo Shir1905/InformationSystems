@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Company Profits - FLYTAU</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+    <style>
+        .profits-container {
+            max-width: 800px;
+            margin: 50px auto;
+            text-align: center;
+            background: rgba(255, 255, 255, 0.15);
+            backdrop-filter: blur(10px);
+            padding: 50px;
+            border-radius: 25px;
+            box-shadow: 0 15px 35px rgba(0, 0, 0, 0.2);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            color: white;
+        }
+
+        .profit-card {
+            background: rgba(255, 255, 255, 0.9);
+            color: #2c3e50;
+            padding: 40px;
+            border-radius: 20px;
+            margin: 30px 0;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.1);
+        }
+
+        .profit-amount {
+            font-size: 4em;
+            font-weight: 800;
+            color: #27ae60;
+            text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.1);
+            margin: 10px 0;
+        }
+
+        .profit-label {
+            font-size: 1.5em;
+            color: #7f8c8d;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+        }
+
+        .back-btn {
+            display: inline-block;
+            margin-top: 20px;
+            padding: 12px 25px;
+            background: #e74c3c;
+            /* Reddish for admin nav */
+            color: white;
+            border-radius: 30px;
+            text-decoration: none;
+            font-weight: bold;
+            transition: all 0.3s ease;
+        }
+
+        .back-btn:hover {
+            background: #c0392b;
+            transform: translateY(-2px);
+        }
+    </style>
+</head>
+
+<body class="homepage-bg">
+
+    <!-- Navbar -->
+    <div
+        style="width: 100%; box-sizing: border-box; display: flex; justify-content: space-between; align-items: flex-start; padding: 10px 20px;">
+        <div style="display: flex; flex-direction: row; align-items: flex-start;">
+            <a href="/">
+                <img src="{{ url_for('static', filename='logo.png') }}" alt="FLYTAU Logo" class="logo-blend-mode"
+                    style="max-width: 110px; height: auto; cursor: pointer;">
+            </a>
+            <span
+                style="margin-left: 15px; margin-top: 5px; color: #ddd; font-weight: bold; text-shadow: 1px 1px 2px rgba(0,0,0,0.8); font-size: 1.1em;">
+                Welcome, <span style="color: #fff;">{{ session.first_name }}</span>
+            </span>
+        </div>
+        <nav class="top-nav" style="position: static; margin-top: 5px;">
+            <a href="/admin" style="color: #ffcc00;">Admin Dashboard</a>
+            <a href="/logout" style="color: #ff9999;">Logout</a>
+        </nav>
+    </div>
+
+    <div class="profits-container">
+        <h1>📊 Company Financials</h1>
+        <p>Real-time tracking of total revenue from active orders.</p>
+
+        <div class="profit-card">
+            <div class="profit-label">Total Revenue</div>
+            <div class="profit-amount">${{ "{:,.2f}".format(profits) }}</div>
+        </div>
+
+        <div>
+            <a href="/admin" class="back-btn">← Back to Dashboard</a>
+        </div>
+    </div>
+
+</body>
+
+</html>

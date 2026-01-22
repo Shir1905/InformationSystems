@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Checkout - FLYTAU</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+    <style>
+        /* 2-column grid layout for form */
+        .form-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 15px 20px;
+        }
+
+        .form-grid label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+            color: #fff;
+            text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.3);
+        }
+
+        .form-grid input {
+            width: 100%;
+            padding: 12px;
+            border-radius: 8px;
+            border: 1px solid #ddd;
+            font-size: 16px;
+            background: rgba(255, 255, 255, 0.95);
+            color: #333;
+        }
+
+        .form-grid input:focus {
+            outline: none;
+            border-color: #ff8c00;
+        }
+
+        /* Mobile responsiveness */
+        @media (max-width: 600px) {
+            .form-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+
+<body class="homepage-bg">
+
+    <!-- Top Bar: Logo (Left) and Nav (Right) -->
+    <div
+        style="width: 100%; box-sizing: border-box; display: flex; justify-content: space-between; align-items: flex-start; padding: 10px 20px;">
+        <!-- Left: Logo & Welcome -->
+        <div style="display: flex; flex-direction: row; align-items: flex-start;">
+            <a href="/">
+                <img src="{{ url_for('static', filename='logo.png') }}" alt="FLYTAU Logo" class="logo-blend-mode"
+                    style="max-width: 110px; height: auto; cursor: pointer;">
+            </a>
+
+            {% if session.first_name %}
+            <span
+                style="margin-left: 15px; margin-top: 5px; color: #ddd; font-weight: bold; text-shadow: 1px 1px 2px rgba(0,0,0,0.8); font-size: 1.1em;">
+                Welcome, <span style="color: #fff;">{{ session.first_name }}</span>
+            </span>
+            {% else %}
+            <span
+                style="margin-left: 15px; margin-top: 5px; color: #ddd; font-weight: bold; text-shadow: 1px 1px 2px rgba(0,0,0,0.8); font-size: 1.1em;">
+                Welcome Guest
+            </span>
+            {% endif %}
+        </div>
+
+        <!-- Right: Navigation -->
+        <nav class="top-nav" style="position: static; margin-top: 5px;">
+            {% if session.first_name %}
+            {% if session.is_admin %}
+            <a href="/admin" style="color: #ffcc00;">Admin Dashboard</a>
+            <a href="/logout" style="color: #ff9999;">Logout</a>
+            {% else %}
+            <a href="/dashboard">My Profile</a>
+            <a href="/orders?filter=occurred">Flight History</a>
+            <a href="/logout" style="color: #ff9999;">Logout</a>
+            {% endif %}
+            {% else %}
+            <a href="/lookup">Find My Order</a>
+            <a href="/login?role=customer">Login</a>
+            <a href="/register">Register</a>
+            <a href="/login?role=admin" style="color: #ffcc00;">Admin Login</a>
+            {% endif %}
+        </nav>
+    </div>
+
+    <div style="flex-grow: 1; text-align: center; margin-top: 10px;">
+        <h1 style="margin: 0; text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.7);">Step 2: Passenger Details 📝</h1>
+        <h3 style="margin: 5px 0 0 0; text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.7);">Flight #{{ flight_num }}</h3>
+    </div>
+
+    <main>
+        <div class="search-container" style="max-width: 650px;">
+
+            <!-- Order Summary -->
+            <div
+                style="background: white; padding: 20px; border-radius: 10px; margin-bottom: 25px; box-shadow: 0 2px 10px rgba(0,0,0,0.1);">
+                <h4 style="margin-bottom: 15px; color: #1e3c72; text-align: center;">Order Summary</h4>
+                <table style="width: 100%; color: #333;">
+                    <tr>
+                        <td style="padding: 8px;"><strong>Route:</strong></td>
+                        <td style="padding: 8px;">{{ flight_details.origin }} → {{ flight_details.destination }}</td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 8px;"><strong>Date & Time:</strong></td>
+                        <td style="padding: 8px;">{{ flight_details.date }} at {{ flight_details.time }}</td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 8px;"><strong>Seats:</strong></td>
+                        <td style="padding: 8px; font-weight: bold; color: #1e3c72;">{{ selected_seats|join(', ') }} ({{
+                            selected_seats|length }})</td>
+                    </tr>
+                    <tr style="background: #f8f9fa;">
+                        <td style="padding: 12px; font-size: 1.1em; border-top: 1px solid #ddd;"><strong>Total
+                                Price:</strong></td>
+                        <td
+                            style="padding: 12px; font-size: 1.3em; font-weight: bold; color: #2c3e50; border-top: 1px solid #ddd;">
+                            ${{ "%.2f"|format(total_price) }}</td>
+                    </tr>
+                    {% if user_tokens and user_tokens > 0 %}
+                    {% set tokens_deducted = total_price if user_tokens >= total_price else user_tokens %}
+                    {% set final_pay = total_price - tokens_deducted %}
+                    <tr style="background: #fff3e0;">
+                        <td style="padding: 12px; font-size: 1.1em; color: #e67e22;"><strong>Less Tokens:</strong></td>
+                        <td style="padding: 12px; font-size: 1.2em; font-weight: bold; color: #e67e22;">-${{
+                            "%.2f"|format(tokens_deducted) }}</td>
+                    </tr>
+                    <tr style="background: #e8f5e9; border-top: 2px solid #2ecc71;">
+                        <td style="padding: 12px; font-size: 1.2em;"><strong>Balance Due:</strong></td>
+                        <td style="padding: 12px; font-size: 1.4em; font-weight: bold; color: #28a745;">${{
+                            "%.2f"|format(final_pay) }}</td>
+                    </tr>
+                    {% endif %}
+                </table>
+            </div>
+
+            <form method="POST" action="/checkout">
+                <input type="hidden" name="flight_num" value="{{ flight_num }}">
+                {% for seat in selected_seats %}
+                <input type="hidden" name="seats" value="{{ seat }}">
+                {% endfor %}
+
+                <!-- 2-Column Grid Layout -->
+                <div class="form-grid">
+                    <div>
+                        <label>First Name</label>
+                        <input type="text" name="first_name" value="{{ default_first_name }}" required>
+                    </div>
+                    <div>
+                        <label>Last Name</label>
+                        <input type="text" name="last_name" placeholder="Last Name" value="{{ default_last_name }}"
+                            required>
+                    </div>
+                    <div>
+                        <label>Email</label>
+                        <input type="email" name="email" value="{{ default_email }}" required>
+                    </div>
+                    <div>
+                        {% if session.customer_email %}
+                        <label>Passport Number</label>
+                        <input type="text" name="passport_num" value="{{ default_passport }}" readonly
+                            style="background-color: #e9ecef; cursor: not-allowed;">
+                        {% else %}
+                        <label>Phone Number</label>
+                        <input type="tel" name="phone_num" placeholder="050-0000000" value="{{ default_phone }}"
+                            required>
+                        {% endif %}
+                    </div>
+                </div>
+
+                <button type="submit" class="confirm-btn" style="margin-top: 25px; background: #28a745;">Confirm Booking
+                    ✅</button>
+
+            </form>
+
+            <div class="auth-links" style="margin-top: 20px; text-align: center;">
+                <a href="/" style="color: white;">← Cancel and Return Home</a>
+            </div>
+        </div>
+    </main>
+
+</body>
+
+</html>

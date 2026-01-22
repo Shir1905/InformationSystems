@@ -1,0 +1,492 @@
+/* =========================
+   FLYTAU – FULL DATA LOAD (MATCHES YOUR CURRENT SCHEMA)
+   - Employees: FIRST_NAME + LAST_NAME in Hebrew, other fields in English
+   - ROUTE includes outbound + return (return = outbound - 0.5 hours)
+   - Also routes between NON-TLV airports
+   - Flights across 2023–2026
+   - TOKENS = 0 for all registered
+   - FLIGHT_CLASS holds price per flight+class
+   - SEAT.PRICE equals FLIGHT_CLASS.CLASS_PRICE for that flight+class
+   - System-cancelled orders TOTAL_PRICE = 0
+   - Customer-cancelled orders TOTAL_PRICE = 95% (5% fee)
+   ========================= */
+
+USE FLYTAU;
+
+/* ---------- AIRPORT ---------- */
+INSERT INTO AIRPORT (AIRPORT_NAME, CITY, COUNTRY) VALUES
+('TLV','Tel Aviv','Israel'),
+('LHR','London','United Kingdom'),
+('CDG','Paris','France'),
+('JFK','New York','USA'),
+('FCO','Rome','Italy'),
+('AMS','Amsterdam','Netherlands'),
+('DXB','Dubai','UAE'),
+('ATH','Athens','Greece');
+
+/* ---------- ROUTE (outbound + return; return = outbound - 0.5 hours) ---------- */
+INSERT INTO ROUTE (ROUTE_ID, DURATION, ORIGIN_AIRPORT, DESTINATION_AIRPORT) VALUES
+/* -------------------------
+   TLV outbound
+-------------------------- */
+(101,2.0,'TLV','ATH'),
+(102,5.0,'TLV','AMS'),
+(103,5.5,'TLV','LHR'),
+(104,5.0,'TLV','CDG'),
+(105,3.5,'TLV','FCO'),
+(106,3.0,'TLV','DXB'),
+(107,11.5,'TLV','JFK'),
+
+/* -------------------------
+   returns to TLV (outbound - 0.5)
+-------------------------- */
+(201,1.5,'ATH','TLV'),
+(202,4.5,'AMS','TLV'),
+(203,5.0,'LHR','TLV'),
+(204,4.5,'CDG','TLV'),
+(205,3.0,'FCO','TLV'),
+(206,2.5,'DXB','TLV'),
+(207,11.0,'JFK','TLV'),
+
+/* -------------------------
+   NON-TLV routes (full mesh) + returns (outbound - 0.5)
+   (IDs 301+)
+-------------------------- */
+
+/* ATH <-> AMS */
+(301,3.5,'ATH','AMS'),
+(302,3.0,'AMS','ATH'),
+
+/* ATH <-> LHR */
+(303,4.0,'ATH','LHR'),
+(304,3.5,'LHR','ATH'),
+
+/* ATH <-> CDG */
+(305,3.5,'ATH','CDG'),
+(306,3.0,'CDG','ATH'),
+
+/* ATH <-> FCO */
+(307,2.0,'ATH','FCO'),
+(308,1.5,'FCO','ATH'),
+
+/* ATH <-> DXB */
+(309,5.0,'ATH','DXB'),
+(310,4.5,'DXB','ATH'),
+
+/* ATH <-> JFK */
+(311,10.5,'ATH','JFK'),
+(312,10.0,'JFK','ATH'),
+
+/* AMS <-> LHR */
+(313,1.25,'AMS','LHR'),
+(314,0.75,'LHR','AMS'),
+
+/* AMS <-> CDG */
+(315,1.25,'AMS','CDG'),
+(316,0.75,'CDG','AMS'),
+
+/* AMS <-> FCO */
+(317,2.5,'AMS','FCO'),
+(318,2.0,'FCO','AMS'),
+
+/* AMS <-> DXB */
+(319,6.5,'AMS','DXB'),
+(320,6.0,'DXB','AMS'),
+
+/* AMS <-> JFK */
+(321,8.0,'AMS','JFK'),
+(322,7.5,'JFK','AMS'),
+
+/* LHR <-> CDG */
+(323,1.25,'LHR','CDG'),
+(324,0.75,'CDG','LHR'),
+
+/* LHR <-> FCO */
+(325,2.5,'LHR','FCO'),
+(326,2.0,'FCO','LHR'),
+
+/* LHR <-> DXB */
+(327,7.0,'LHR','DXB'),
+(328,6.5,'DXB','LHR'),
+
+/* LHR <-> JFK */
+(329,8.0,'LHR','JFK'),
+(330,7.5,'JFK','LHR'),
+
+/* CDG <-> FCO */
+(331,2.0,'CDG','FCO'),
+(332,1.5,'FCO','CDG'),
+
+/* CDG <-> DXB */
+(333,6.5,'CDG','DXB'),
+(334,6.0,'DXB','CDG'),
+
+/* CDG <-> JFK */
+(335,8.0,'CDG','JFK'),
+(336,7.5,'JFK','CDG'),
+
+/* FCO <-> DXB */
+(337,5.5,'FCO','DXB'),
+(338,5.0,'DXB','FCO'),
+
+/* FCO <-> JFK */
+(339,9.5,'FCO','JFK'),
+(340,9.0,'JFK','FCO'),
+
+/* DXB <-> JFK */
+(341,14.0,'DXB','JFK'),
+(342,13.5,'JFK','DXB');
+
+/* ---------- PLANE ---------- */
+INSERT INTO PLANE (PLANE_ID, MANIFACTURER, SIZE, PURCHASE_DATE) VALUES
+(2001,'Boeing','BIG','2022-03-10'),
+(2002,'Airbus','BIG','2021-11-22'),
+(2003,'Boeing','SMALL','2023-06-05'),
+(2004,'Dassault','SMALL','2024-01-18'),
+(2005,'Airbus','SMALL','2022-09-14'),
+(2006,'Boeing','BIG','2020-07-30'),
+(2007,'Dassault','SMALL','2023-02-12'),
+(2008,'Airbus','BIG','2021-04-27'),
+(2011,'Dassault','BIG','2019-12-08'),
+(2012,'Boeing','BIG','2020-02-29');
+
+/* ---------- CLASS (per PLANE: seat counts only) ---------- */
+INSERT INTO CLASS (PLANE_ID, CLASS_TYPE, SEAT_COUNT) VALUES
+/* BIG planes: BUSINESS 24, ECONOMY 156 */
+(2001,'BUSINESS',24),(2001,'ECONOMY',156),
+(2002,'BUSINESS',30),(2002,'ECONOMY',162),
+(2006,'BUSINESS',36),(2006,'ECONOMY',168),
+(2008,'BUSINESS',42),(2008,'ECONOMY',174),
+(2011,'BUSINESS',48),(2011,'ECONOMY',174),
+(2012,'BUSINESS',54),(2012,'ECONOMY',174),
+/* SMALL planes: ECONOMY 120 */
+(2003,'ECONOMY',120),
+(2004,'ECONOMY',114),
+(2005,'ECONOMY',102),
+(2007,'ECONOMY',90);
+
+/* ---------- FLIGHT (mix of TLV + non-TLV, and older years) ---------- */
+INSERT INTO FLIGHT
+(FLIGHT_NUM, ROUTE_ID, FLIGHT_STATUS, FLIGHT_TIME, FILGHT_DATE, PLANE_ID) VALUES
+/* 2023 */
+(3101,103,'OCCURRED','09:10:00','2023-06-14',2001),
+(3102,203,'OCCURRED','15:40:00','2023-06-20',2002),
+(3103,301,'OCCURRED','12:30:00','2023-07-02',2012),
+/* 2024 */
+(3201,107,'OCCURRED','23:10:00','2024-02-11',2006),
+(3202,207,'OCCURRED','10:05:00','2024-02-25',2008),
+(3203,305,'OCCURRED','18:15:00','2024-05-09',2011),
+/* 2025 */
+(3301,104,'OCCURRED','06:45:00','2025-12-13',2008),
+(3302,205,'OCCURRED','13:20:00','2025-11-28',2003),
+(3303,304,'OCCURRED','09:00:00','2025-10-19',2002),
+/* 2026 */
+(4001,101,'ACTIVE','08:30:00','2026-02-10',2003),
+(4002,102,'ACTIVE','10:15:00','2026-02-11',2001),
+(4003,103,'FULL','14:00:00','2026-02-12',2002),
+(4004,204,'ACTIVE','12:05:00','2026-02-16',2007),
+(4005,105,'CANCELLED_BY_SYSTEM','09:10:00','2026-02-14',2004),
+(4006,106,'ACTIVE','16:20:00','2026-02-15',2005),
+(4008,107,'ACTIVE','23:10:00','2026-02-17',2006),
+(4010,303,'ACTIVE','11:20:00','2026-03-03',2012);
+
+/* ---------- FLIGHT_CLASS (price per flight+class) ----------
+economy = duration*100 ; business = economy + 150
+SMALL: only ECONOMY
+BIG: both
+*/
+INSERT INTO FLIGHT_CLASS (FLIGHT_NUM, PLANE_ID, CLASS_TYPE, CLASS_PRICE) VALUES
+/* 2023 */
+(3101,2001,'ECONOMY',550),(3101,2001,'BUSINESS',700),
+(3102,2002,'ECONOMY',500),(3102,2002,'BUSINESS',650),
+(3103,2012,'ECONOMY',125),(3103,2012,'BUSINESS',275),
+/* 2024 */
+(3201,2006,'ECONOMY',1150),(3201,2006,'BUSINESS',1300),
+(3202,2008,'ECONOMY',1100),(3202,2008,'BUSINESS',1250),
+(3203,2011,'ECONOMY',350),(3203,2011,'BUSINESS',500),
+/* 2025 */
+(3301,2008,'ECONOMY',500),(3301,2008,'BUSINESS',650),
+(3302,2003,'ECONOMY',300),
+(3303,2002,'ECONOMY',200),(3303,2002,'BUSINESS',350),
+/* 2026 */
+(4001,2003,'ECONOMY',200),
+(4002,2001,'ECONOMY',500),(4002,2001,'BUSINESS',650),
+(4003,2002,'ECONOMY',550),(4003,2002,'BUSINESS',700),
+(4004,2007,'ECONOMY',450),
+(4005,2004,'ECONOMY',350),
+(4006,2005,'ECONOMY',300),
+(4008,2006,'ECONOMY',1150),(4008,2006,'BUSINESS',1300),
+(4010,2012,'ECONOMY',250),(4010,2012,'BUSINESS',400);
+
+/* ---------- EMPLOYEE (Hebrew names only; rest English) ---------- */
+INSERT INTO EMPLOYEE
+(EMPLOYEE_ID,FIRST_NAME,LAST_NAME,PHONE_NUM,CITY,STREET,HOUSE_NUM,WORK_START_DATE) VALUES
+/* Managers */
+(301111111,'סלין','גבע','050-1111111','Tel Aviv','Ibn Gabirol','12','2020-01-10'),
+(302222222,'שיר','גולדנר','052-2222222','Ramat Gan','Bialik','7','2021-06-15'),
+(303333333,'אור','שטרנברג','054-3333333','Haifa','Horev','5','2019-09-23'),
+/* Pilots */
+(410000001,'עמית','בר','050-5000001','Tel Aviv','Dizengoff','10','2017-02-01'),
+(410000002,'דנה','שלו','050-5000002','Tel Aviv','Allenby','18','2018-05-12'),
+(410000003,'ליאור','כץ','050-5000003','Rishon LeZion','Herzl','7','2019-11-03'),
+(410000004,'מאיה','פרץ','050-5000004','Holon','Sokolov','3','2020-01-20'),
+(410000005,'רועי','אזולאי','050-5000005','Haifa','Moriah','22','2016-07-14'),
+(410000006,'נטע','דיין','050-5000006','Haifa','Hanasi','4','2021-03-08'),
+(410000007,'גיל','פרידמן','050-5000007','Netanya','Weizmann','11','2018-10-30'),
+(410000008,'אור','בן דוד','050-5000008','Ashdod','HaAtzmaut','9','2019-06-19'),
+(410000009,'איתי','נסים','050-5000009','Jerusalem','Jaffa','15','2017-12-05'),
+(410000010,'הילה','מור','050-5000010','Jerusalem','King George','6','2020-09-01'),
+/* Flight Attendants (20) */
+(520000001,'תמר','כהן','052-6000001','Tel Aviv','Ben Yehuda','8','2019-01-15'),
+(520000002,'נויה','לוי','052-6000002','Tel Aviv','Frishman','12','2020-02-20'),
+(520000003,'שני','כץ','052-6000003','Ramat Gan','Arlozorov','4','2021-03-12'),
+(520000004,'יובל','בר','052-6000004','Givatayim','Borochov','6','2018-06-01'),
+(520000005,'מורן','פרץ','052-6000005','Haifa','Herzl','30','2017-09-10'),
+(520000006,'עדן','מור','052-6000006','Haifa','Haneviim','2','2022-01-07'),
+(520000007,'רין','טל','052-6000007','Netanya','Smilansky','9','2020-10-11'),
+(520000008,'יארה','גרין','052-6000008','Ashdod','Rogozin','5','2019-08-18'),
+(520000009,'ליהי','אביב','052-6000009','Jerusalem','Hillel','10','2018-12-02'),
+(520000010,'אריאל','דיין','052-6000010','Jerusalem','Shamai','3','2021-07-15'),
+(520000011,'נועה','ששון','052-6000011','Beer Sheva','Rager','14','2019-04-26'),
+(520000012,'אופיר','סגל','052-6000012','Beer Sheva','Hen','7','2022-05-30'),
+(520000013,'מעיין','חזן','052-6000013','Petah Tikva','Hovevei Zion','11','2017-11-08'),
+(520000014,'רותם','לוז','052-6000014','Petah Tikva','Pinsker','18','2020-06-19'),
+(520000015,'גאיה','ממן','052-6000015','Rehovot','Bilu','3','2018-03-03'),
+(520000016,'סיון','אילן','052-6000016','Rehovot','Herzl','27','2021-02-14'),
+(520000017,'טליה','נסים','052-6000017','Hadera','HaSharon','6','2019-09-09'),
+(520000018,'לנה','רוזן','052-6000018','Hadera','Herzl','2','2023-01-21'),
+(520000019,'קרין','קורן','052-6000019','Kfar Saba','Weizmann','13','2018-07-27'),
+(520000020,'יוליה','פרידמן','052-6000020','Kfar Saba','Tchernichovsky','5','2020-12-10');
+
+/* ---------- ROLE TABLES ---------- */
+INSERT INTO MANAGER (EMPLOYEE_ID, ADMIN_PASSWORD) VALUES
+(301111111,'Admin#Celine1'),
+(302222222,'Admin#Shir2'),
+(303333333,'Admin#Or3');
+
+INSERT INTO PILOT (EMPLOYEE_ID, LONG_FLIGHT_QUALIFICATION) VALUES
+(410000001,1),(410000002,1),(410000003,0),(410000004,0),(410000005,1),
+(410000006,0),(410000007,1),(410000008,0),(410000009,1),(410000010,0);
+
+INSERT INTO FLIGHT_ATTENDANT (EMPLOYEE_ID, LONG_FLIGHT_QUALIFICATION) VALUES
+(520000001,1),(520000002,0),(520000003,0),(520000004,1),(520000005,1),
+(520000006,0),(520000007,0),(520000008,0),(520000009,1),(520000010,0),
+(520000011,0),(520000012,0),(520000013,1),(520000014,0),(520000015,1),
+(520000016,0),(520000017,0),(520000018,0),(520000019,1),(520000020,0);
+
+/* ---------- CUSTOMER (base) ---------- */
+INSERT INTO CUSTOMER (EMAIL,FIRST_NAME,LAST_NAME,CUSTOMER_TYPE) VALUES
+('maya.levy@gmail.com','Maya','Levy','REGISTERED'),
+('daniel.cohen@gmail.com','Daniel','Cohen','REGISTERED'),
+('noa.katz@gmail.com','Noa','Katz','REGISTERED'),
+('lior.peretz@gmail.com','Lior','Peretz','REGISTERED'),
+('dana.fischer@mail.com','Dana','Fischer','GUEST'),
+('omer.shavit@mail.com','Omer','Shavit','GUEST'),
+('lina.haddad@mail.com','Lina','Haddad','GUEST'),
+('tom.gold@mail.com','Tom','Gold','GUEST');
+
+/* multi-value phone numbers */
+INSERT INTO CUSTOMER_PHONE_NUMBERS (EMAIL, PHONE_NUM) VALUES
+('maya.levy@gmail.com','0507000001'),
+('maya.levy@gmail.com','03-5551111'),
+('daniel.cohen@gmail.com','0507000002'),
+('noa.katz@gmail.com','0507000003'),
+('lior.peretz@gmail.com','0507000004'),
+('dana.fischer@mail.com','0508000001'),
+('omer.shavit@mail.com','0508000002'),
+('lina.haddad@mail.com','0508000003'),
+('tom.gold@mail.com','0508000004');
+
+/* subtypes (TOKENS = 0) */
+INSERT INTO REGISTERED_CUSTOMER
+(EMAIL,PASSPORT_NUM,CUSTOMER_PASSWORD,BIRTH_DATE,REGISTRATION_DATE,TOKENS) VALUES
+('maya.levy@gmail.com',123456789,'PwMaya99','1999-05-08','2025-11-10',0),
+('daniel.cohen@gmail.com',234567890,'PwDan98','1998-02-14','2025-12-01',0),
+('noa.katz@gmail.com',345678901,'PwNoa00','2000-09-23','2025-12-15',0),
+('lior.peretz@gmail.com',456789012,'PwLior97','1997-07-05','2026-01-02',0);
+
+INSERT INTO GUEST_CUSTOMER (EMAIL) VALUES
+('dana.fischer@mail.com'),
+('omer.shavit@mail.com'),
+('lina.haddad@mail.com'),
+('tom.gold@mail.com');
+
+/* ---------- ORDERS (6+ months + years back, mixed cancel rate) ----------
+ORDER_STATUS ENUM: 'ACTIVE','CANCELLED_BY_CUSTOMER','CANCELLED_BY_SYSTEM','OCCURRED'
+*/
+INSERT INTO ORDERS (ORDER_ID, EMAIL, CUSTOMER_TYPE, ORDER_STATUS, TOTAL_PRICE, CREATION_DATE, FLIGHT_NUM) VALUES
+/* 2023 */
+(7001,'maya.levy@gmail.com','REGISTERED','OCCURRED',1400,'2023-06-01',3101),
+(7002,'omer.shavit@mail.com','GUEST','CANCELLED_BY_SYSTEM',0,'2023-06-05',3101),
+
+/* 2024 */
+(7101,'daniel.cohen@gmail.com','REGISTERED','OCCURRED',2300,'2024-02-01',3201),
+(7102,'tom.gold@mail.com','GUEST','CANCELLED_BY_CUSTOMER',1235,'2024-02-10',3201),
+(7103,'dana.fischer@mail.com','GUEST','OCCURRED',500,'2024-05-01',3203),
+
+/* 2025-08 */
+(5024,'maya.levy@gmail.com','REGISTERED','ACTIVE',400,'2025-08-05',4001),
+(5025,'omer.shavit@mail.com','GUEST','ACTIVE',1500,'2025-08-12',4002),
+(5026,'noa.katz@gmail.com','REGISTERED','ACTIVE',200,'2025-08-20',4001),
+(5027,'tom.gold@mail.com','GUEST','CANCELLED_BY_CUSTOMER',1235,'2025-08-28',4008),
+
+/* 2025-09 */
+(5028,'daniel.cohen@gmail.com','REGISTERED','ACTIVE',1400,'2025-09-03',4003),
+(5029,'lina.haddad@mail.com','GUEST','ACTIVE',600,'2025-09-08',4006),
+(5030,'lior.peretz@gmail.com','REGISTERED','ACTIVE',1000,'2025-09-10',3301),
+(5031,'dana.fischer@mail.com','GUEST','CANCELLED_BY_SYSTEM',0,'2025-09-18',3301),
+(5032,'noa.katz@gmail.com','REGISTERED','ACTIVE',200,'2025-09-25',4001),
+
+/* 2025-10 */
+(5033,'maya.levy@gmail.com','REGISTERED','ACTIVE',450,'2025-10-02',4004),
+(5034,'omer.shavit@mail.com','GUEST','ACTIVE',1500,'2025-10-08',4002),
+(5035,'daniel.cohen@gmail.com','REGISTERED','ACTIVE',1400,'2025-10-19',4003),
+(5036,'lina.haddad@mail.com','GUEST','CANCELLED_BY_CUSTOMER',570,'2025-10-27',4006),
+
+/* 2025-11 */
+(5037,'noa.katz@gmail.com','REGISTERED','CANCELLED_BY_CUSTOMER',190,'2025-11-04',4001),
+(5038,'lior.peretz@gmail.com','REGISTERED','ACTIVE',1000,'2025-11-09',3301),
+(5039,'tom.gold@mail.com','GUEST','CANCELLED_BY_SYSTEM',0,'2025-11-15',3302),
+(5040,'dana.fischer@mail.com','GUEST','ACTIVE',2600,'2025-11-24',4008),
+
+/* 2025-12 */
+(5041,'maya.levy@gmail.com','REGISTERED','ACTIVE',400,'2025-12-08',4001),
+(5044,'daniel.cohen@gmail.com','REGISTERED','ACTIVE',400,'2025-12-20',4010), -- FIXED (no UPDATE needed)
+(5045,'lina.haddad@mail.com','GUEST','ACTIVE',250,'2025-12-28',4010),
+
+/* 2026-01 */
+(5001,'maya.levy@gmail.com','REGISTERED','ACTIVE',400,'2026-01-05',4001),
+(5002,'omer.shavit@mail.com','GUEST','ACTIVE',1500,'2026-01-06',4002),
+(5003,'daniel.cohen@gmail.com','REGISTERED','ACTIVE',1400,'2026-01-07',4003),
+(5011,'omer.shavit@mail.com','GUEST','CANCELLED_BY_SYSTEM',0,'2026-01-11',4005);
+
+/* ---------- SEAT (only seats for ACTIVE/OCCURRED orders; AVAILABILITY: 0=taken) ----------
+PRICE equals FLIGHT_CLASS.CLASS_PRICE for that flight/class
+*/
+INSERT INTO SEAT (ROW_NUM, COL_NUM, PRICE, AVAILABILITY, FLIGHT_NUM, CLASS_TYPE, ORDER_ID, PLANE_ID) VALUES
+/* 7001 on 3101 (BUSINESS 700) plane 2001 */
+(1,'A',700,0,3101,'BUSINESS',7001,2001),
+(1,'B',700,0,3101,'BUSINESS',7001,2001),
+
+/* 7101 on 3201 (ECONOMY 1150) plane 2006 */
+(6,'C',1150,0,3201,'ECONOMY',7101,2006),
+(6,'D',1150,0,3201,'ECONOMY',7101,2006),
+
+/* 7103 on 3203 (BUSINESS 500) plane 2011 */
+(2,'F',500,0,3203,'BUSINESS',7103,2011),
+
+/* 5024 on 4001 (ECONOMY 200) plane 2003 */
+(1,'A',200,0,4001,'ECONOMY',5024,2003),
+(1,'B',200,0,4001,'ECONOMY',5024,2003),
+
+/* 5025 on 4002 (ECONOMY 500) plane 2001 */
+(5,'A',500,0,4002,'ECONOMY',5025,2001),
+(5,'B',500,0,4002,'ECONOMY',5025,2001),
+(5,'C',500,0,4002,'ECONOMY',5025,2001),
+
+/* 5026 on 4001 (ECONOMY 200) plane 2003 */
+(2,'C',200,0,4001,'ECONOMY',5026,2003),
+
+/* 5028 on 4003 (BUSINESS 700) plane 2002 */
+(2,'A',700,0,4003,'BUSINESS',5028,2002),
+(2,'B',700,0,4003,'BUSINESS',5028,2002),
+
+/* 5029 on 4006 (ECONOMY 300) plane 2005 */
+(3,'D',300,0,4006,'ECONOMY',5029,2005),
+(3,'E',300,0,4006,'ECONOMY',5029,2005),
+
+/* 5030 on 3301 (ECONOMY 500) plane 2008 */
+(7,'A',500,0,3301,'ECONOMY',5030,2008),
+(7,'B',500,0,3301,'ECONOMY',5030,2008),
+
+/* 5032 on 4001 (ECONOMY 200) plane 2003 */
+(4,'F',200,0,4001,'ECONOMY',5032,2003),
+
+/* 5033 on 4004 (ECONOMY 450) plane 2007 */
+(3,'A',450,0,4004,'ECONOMY',5033,2007),
+
+/* 5034 on 4002 (ECONOMY 500) plane 2001 */
+(6,'A',500,0,4002,'ECONOMY',5034,2001),
+(6,'B',500,0,4002,'ECONOMY',5034,2001),
+(6,'C',500,0,4002,'ECONOMY',5034,2001),
+
+/* 5035 on 4003 (BUSINESS 700) plane 2002 */
+(1,'D',700,0,4003,'BUSINESS',5035,2002),
+(1,'E',700,0,4003,'BUSINESS',5035,2002),
+
+/* 5038 on 3301 (ECONOMY 500) plane 2008 */
+(8,'D',500,0,3301,'ECONOMY',5038,2008),
+(8,'E',500,0,3301,'ECONOMY',5038,2008),
+
+/* 5040 on 4008 (BUSINESS 1300) plane 2006 */
+(1,'D',1300,0,4008,'BUSINESS',5040,2006),
+(1,'E',1300,0,4008,'BUSINESS',5040,2006),
+
+/* 5041 on 4001 (ECONOMY 200) plane 2003 */
+(5,'A',200,0,4001,'ECONOMY',5041,2003),
+(5,'B',200,0,4001,'ECONOMY',5041,2003),
+
+/* 5044 on 4010 (BUSINESS 400) plane 2012 */
+(2,'C',400,0,4010,'BUSINESS',5044,2012),
+
+/* 5045 on 4010 (ECONOMY 250) plane 2012 */
+(9,'A',250,0,4010,'ECONOMY',5045,2012),
+
+/* 5001 on 4001 (ECONOMY 200) plane 2003 */
+(6,'A',200,0,4001,'ECONOMY',5001,2003),
+(6,'B',200,0,4001,'ECONOMY',5001,2003),
+
+/* 5002 on 4002 (ECONOMY 500) plane 2001 */
+(10,'A',500,0,4002,'ECONOMY',5002,2001),
+(10,'B',500,0,4002,'ECONOMY',5002,2001),
+(10,'C',500,0,4002,'ECONOMY',5002,2001),
+
+/* 5003 on 4003 (BUSINESS 700) plane 2002 */
+(4,'A',700,0,4003,'BUSINESS',5003,2002),
+(4,'B',700,0,4003,'BUSINESS',5003,2002);
+
+/* ---------- CREW ASSIGNMENT ---------- */
+INSERT INTO PILOTS_IN_FLIGHT (EMPLOYEE_ID, FLIGHT_NUM) VALUES
+(410000001,3101),(410000002,3101),(410000005,3101),
+(410000007,3102),(410000009,3102),(410000001,3102),
+(410000005,3103),(410000002,3103),(410000009,3103),
+
+(410000005,3201),(410000001,3201),(410000002,3201),
+(410000007,3202),(410000009,3202),(410000001,3202),
+(410000003,3203),(410000004,3203),(410000005,3203),
+
+(410000005,3301),(410000002,3301),(410000009,3301),
+(410000006,3302),(410000008,3302),
+(410000001,3303),(410000002,3303),(410000005,3303),
+
+(410000003,4001),(410000004,4001),
+(410000001,4002),(410000002,4002),(410000005,4002),
+(410000007,4003),(410000009,4003),(410000001,4003),
+(410000006,4004),(410000008,4004),
+(410000006,4005),(410000008,4005),
+(410000010,4006),(410000003,4006),
+(410000005,4008),(410000001,4008),(410000002,4008),
+(410000001,4010),(410000002,4010),(410000005,4010);
+
+INSERT INTO FLIGHT_ATTENDANT_IN_FLIGHT (EMPLOYEE_ID, FLIGHT_NUM) VALUES
+(520000001,3101),(520000005,3101),(520000009,3101),(520000013,3101),(520000015,3101),(520000019,3101),
+(520000006,3102),(520000007,3102),(520000008,3102),(520000010,3102),(520000011,3102),(520000012,3102),
+(520000014,3103),(520000016,3103),(520000017,3103),(520000018,3103),(520000020,3103),(520000001,3103),
+
+(520000001,3201),(520000005,3201),(520000009,3201),(520000013,3201),(520000015,3201),(520000019,3201),
+(520000006,3202),(520000007,3202),(520000008,3202),(520000010,3202),(520000011,3202),(520000012,3202),
+(520000014,3203),(520000016,3203),(520000017,3203),(520000018,3203),(520000020,3203),(520000001,3203),
+
+(520000014,3301),(520000016,3301),(520000017,3301),(520000018,3301),(520000020,3301),(520000001,3301),
+(520000002,3302),(520000003,3302),(520000004,3302),
+(520000006,3303),(520000007,3303),(520000008,3303),(520000010,3303),(520000011,3303),(520000012,3303),
+
+(520000002,4001),(520000003,4001),(520000004,4001),
+(520000001,4002),(520000005,4002),(520000009,4002),(520000013,4002),(520000015,4002),(520000019,4002),
+(520000006,4003),(520000007,4003),(520000008,4003),(520000010,4003),(520000011,4003),(520000012,4003),
+(520000005,4004),(520000006,4004),(520000007,4004),
+(520000013,4005),(520000015,4005),(520000016,4005),
+(520000018,4006),(520000019,4006),(520000020,4006),
+(520000001,4008),(520000005,4008),(520000009,4008),(520000013,4008),(520000015,4008),(520000019,4008),
+(520000014,4010),(520000016,4010),(520000017,4010),(520000018,4010),(520000020,4010),(520000001,4010);
+

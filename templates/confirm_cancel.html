@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Cancel Flight - FLYTAU</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+    <style>
+        .confirm-container {
+            max-width: 600px;
+            margin: 100px auto;
+            background: white;
+            padding: 40px;
+            border-radius: 20px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+            text-align: center;
+        }
+
+        .amount-box {
+            background: #f8f9fa;
+            border-radius: 10px;
+            padding: 20px;
+            margin: 20px 0;
+            text-align: left;
+        }
+
+        .amount-row {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 10px;
+            font-size: 1.1em;
+            color: #555;
+        }
+
+        .amount-row.final {
+            border-top: 2px dashed #ddd;
+            padding-top: 10px;
+            font-weight: bold;
+            color: #2c3e50;
+            font-size: 1.3em;
+        }
+
+        .btn-group {
+            display: flex;
+            gap: 20px;
+            justify-content: center;
+            margin-top: 30px;
+        }
+
+        .btn-confirm {
+            background: #e74c3c;
+            color: white;
+            padding: 12px 30px;
+            border-radius: 30px;
+            text-decoration: none;
+            font-weight: bold;
+            border: none;
+            cursor: pointer;
+            font-size: 1.1em;
+        }
+
+        .btn-cancel {
+            background: #95a5a6;
+            color: white;
+            padding: 12px 30px;
+            border-radius: 30px;
+            text-decoration: none;
+            font-weight: bold;
+        }
+    </style>
+</head>
+
+<body class="homepage-bg">
+
+    <div class="confirm-container">
+        <h1 style="color: #c0392b;">⚠️ Confirmation Needed</h1>
+        <p style="font-size: 1.3em; color: #2c3e50; font-weight: bold; margin-bottom: 20px;">
+            Are you sure you want to cancel this flight?
+        </p>
+
+        <p
+            style="font-size: 1.2em; color: #c62828; margin-bottom: 20px; background: #ffebee; padding: 10px; border-radius: 8px; display: inline-block;">
+            This includes a <strong>5% cancellation fee</strong>.
+        </p>
+
+        <div class="amount-box">
+            <div class="amount-row">
+                <span>Original Price:</span>
+                <span>${{ "%.2f"|format(total) }}</span>
+            </div>
+            <div class="amount-row">
+                <span>Cancellation Fee (5%):</span>
+                <span style="color: #e74c3c;">-${{ "%.2f"|format(fee) }}</span>
+            </div>
+            <div class="amount-row final">
+                <span>Refund to Tokens:</span>
+                <span style="color: #27ae60;">${{ "%.2f"|format(refund) }}</span>
+            </div>
+        </div>
+
+        <form action="/process_cancel/{{ order_id }}" method="POST">
+            <div class="btn-group">
+                <a href="/orders" class="btn-cancel">No, Go Back</a>
+                <button type="submit" class="btn-confirm">Yes, Cancel Flight</button>
+            </div>
+        </form>
+    </div>
+
+</body>
+
+</html>

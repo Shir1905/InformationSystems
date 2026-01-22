@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>My Orders - FLYTAU</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+    <style>
+        .status-badge {
+            padding: 5px 10px;
+            border-radius: 15px;
+            font-size: 0.9em;
+            font-weight: bold;
+        }
+
+        .status-green {
+            background-color: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+
+        .status-red {
+            background-color: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+    </style>
+</head>
+
+<body class="orders-page-body homepage-bg">
+
+    <!-- Standardized Top Navbar -->
+    <div
+        style="width: 100%; box-sizing: border-box; display: flex; justify-content: space-between; align-items: flex-start; padding: 10px 20px;">
+        <!-- Left: Logo & Welcome -->
+        <div style="display: flex; flex-direction: row; align-items: flex-start;">
+            <a href="/">
+                <img src="{{ url_for('static', filename='logo.png') }}" alt="FLYTAU Logo" class="logo-blend-mode"
+                    style="max-width: 110px; height: auto; cursor: pointer;">
+            </a>
+
+            {% if session.first_name %}
+            <span
+                style="margin-left: 15px; margin-top: 5px; color: #ddd; font-weight: bold; text-shadow: 1px 1px 2px rgba(0,0,0,0.8); font-size: 1.1em;">
+                Welcome, <span style="color: #fff;">{{ session.first_name }}</span>
+            </span>
+            {% else %}
+            <span
+                style="margin-left: 15px; margin-top: 5px; color: #ddd; font-weight: bold; text-shadow: 1px 1px 2px rgba(0,0,0,0.8); font-size: 1.1em;">
+                Welcome Guest
+            </span>
+            {% endif %}
+        </div>
+
+        <!-- Right: Navigation -->
+        <nav class="top-nav" style="position: static; margin-top: 5px;">
+            {% if session.first_name %}
+            {% if session.is_admin %}
+            <a href="/admin" style="color: #ffcc00;">Admin Dashboard</a>
+            <a href="/logout" style="color: #ff9999;">Logout</a>
+            {% else %}
+            <a href="/dashboard">My Profile</a>
+            <a href="/orders?filter=occurred">Flight History</a>
+            <a href="/logout" style="color: #ff9999;">Logout</a>
+            {% endif %}
+            {% else %}
+            <a href="/lookup">Find My Order</a>
+            <a href="/login?role=customer">Login</a>
+            <a href="/register">Register</a>
+            <a href="/login?role=admin" style="color: #ffcc00;">Admin Login</a>
+            {% endif %}
+        </nav>
+    </div>
+
+    <div class="orders-container">
+
+
+
+        <header class="orders-header">
+            <h1>{% if current_filter in ['occurred','completed'] %}Flight History{% else %}My Orders{% endif %} ✈️</h1>
+            <h3>Welcome back, {{ session.get('first_name', 'Traveler') }}</h3>
+
+            {% if request.args.get('error') %}
+            <div
+                style="background: #ffebee; color: #c62828; padding: 15px; border-radius: 10px; margin: 20px auto; max-width: 600px; border: 1px solid #ffcdd2;">
+                <strong>⚠️ Error:</strong> {{ request.args.get('error') }}
+            </div>
+            {% endif %}
+
+            {% if request.args.get('message') %}
+            <div
+                style="background: #e8f5e9; color: #2e7d32; padding: 15px; border-radius: 10px; margin: 20px auto; max-width: 600px; border: 1px solid #c8e6c9;">
+                <strong>✅ Success:</strong> {{ request.args.get('message') }}
+            </div>
+            {% endif %}
+        </header>
+
+        <div class="filter-container">
+            <form action="/orders" method="GET" class="filter-form"
+                style="display: flex; flex-direction: row; gap: 15px; justify-content: center; align-items: center;">
+                <label for="filter" style="color: white; font-weight: bold;">Show:</label>
+                <select name="filter" id="filter"
+                    style="padding: 8px 15px; border-radius: 20px; border: none; background: rgba(255,255,255,0.9); font-weight: bold; width: 220px; text-align: center;">
+                    <option value="all" {% if current_filter=='all' %}selected{% endif %}>All Orders</option>
+                    <option value="active" {% if current_filter=='active' %}selected{% endif %}>Active</option>
+                    <option value="occurred" {% if current_filter=='occurred' or current_filter=='completed' %}selected{% endif %}>Occurred</option>
+                    <option value="cancelled_customer" {% if current_filter=='cancelled_customer' %}selected{% endif %}>
+                        Cancelled by Customer</option>
+                    <option value="cancelled_system" {% if current_filter=='cancelled_system' %}selected{% endif %}>
+                        Cancelled by System</option>
+                </select>
+                <button type="submit" class="filter-btn"
+                    style="border:none; padding: 4px 12px; border-radius: 12px; background: #ff8c00; color: white; cursor: pointer; font-weight: bold; font-size: 0.8em; width: auto;">
+                    Filter
+                </button>
+            </form>
+        </div>
+
+        {% if orders %}
+        <style>
+            /* Card / Desktop Boarding Pass Style */
+            .order-card {
+                background: white;
+                border-radius: 12px;
+                display: flex;
+                margin-bottom: 20px;
+                box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+                overflow: hidden;
+                transition: transform 0.2s;
+            }
+
+            .order-card:hover {
+                transform: translateY(-2px);
+            }
+
+            .card-main {
+                flex: 1;
+                padding: 20px;
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                border-right: 2px dashed #eee;
+            }
+
+            .card-routes {
+                display: flex;
+                align-items: center;
+                gap: 20px;
+            }
+
+            .route-code {
+                font-size: 2em;
+                font-weight: 800;
+                color: #2c3e50;
+            }
+
+            .route-arrow {
+                font-size: 1.5em;
+                color: #aaa;
+            }
+
+            .card-details {
+                text-align: right;
+                color: #666;
+            }
+
+            .card-actions {
+                width: 150px;
+                background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
+                display: flex;
+                flex-direction: column;
+                justify-content: center;
+                align-items: center;
+                padding: 10px;
+                text-align: center;
+            }
+
+            .price-tag {
+                font-size: 1.2em;
+                font-weight: bold;
+                color: #2c3e50;
+                margin-bottom: 5px;
+            }
+        </style>
+
+        <div class="orders-list">
+            {% for order in orders %}
+            <div class="order-card">
+                <!-- Main Ticket Info -->
+                <div class="card-main">
+                    <div class="card-routes">
+                        <div style="text-align: center;">
+                            <div class="route-code">{{ order.origin }}</div>
+                            <div style="font-size: 0.8em; color: #888;">Origin</div>
+                        </div>
+                        <div class="route-arrow">✈️</div>
+                        <div style="text-align: center;">
+                            <div class="route-code">{{ order.destination }}</div>
+                            <div style="font-size: 0.8em; color: #888;">Dest</div>
+                        </div>
+                    </div>
+
+                    <div class="card-details">
+                        <div style="font-weight: bold; color: #333; font-size: 1.1em;">{{ order.time }}</div>
+                        <div>Date: {{ order.date }}</div>
+                        <div>Seats: {{ order.seat }}</div>
+                        <div style="margin-top: 5px;">
+                            <span class="status-badge {{ order.status_class }}">{{ order.status }}</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Right Action / Price Stub -->
+                <div class="card-actions">
+                    <div style="font-size: 0.7em; color: #aaa; text-transform: uppercase;">Flight Num</div>
+                    <div style="font-size: 1.2em; color: #2c3e50; font-weight: 800; margin-bottom: 12px;">{{
+                        order.flight_num }}</div>
+
+                    <div style="font-size: 0.8em; color: #888;">Total</div>
+                    <div class="price-tag">${{ order.price }}</div>
+
+                    {% if order.status == 'Upcoming' %}
+                    <form action="/cancel_order/{{ order.ticket_id }}" method="POST" style="margin-top: 10px;">
+                        <button type="submit" class="cancel-btn"
+                            style="background: #ff4d4d; color: white; border: none; padding: 5px 15px; border-radius: 20px; cursor: pointer; font-size: 0.8em; font-weight: bold;">
+                            Cancel
+                        </button>
+                    </form>
+                    {% else %}
+                    <div style="font-size: 0.8em; color: #aaa; margin-top: 10px;">#{{ order.ticket_id }}</div>
+                    {% endif %}
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div class="empty-state">
+            <h2>No flights found here... 🌍</h2>
+            <p>
+                {% if current_filter == 'active' %}
+                You have no active flights at the moment. Time to plan a trip?
+                {% elif current_filter in ['occurred','completed'] %}
+                No occurred flights found in your history.
+                {% elif current_filter == 'cancelled_customer' %}
+                You haven't cancelled any flights yourself.
+                {% elif current_filter == 'cancelled_system' %}
+                Good news! No flights have been cancelled by the system.
+                {% else %}
+                You haven't booked any flights yet.
+                {% endif %}
+            </p>
+            <a href="/" class="book-btn">Book a Flight Now</a>
+        </div>
+        {% endif %}
+
+        <div style="text-align: center; margin-top: 30px;">
+            <a href="/dashboard" style="color: white; text-decoration: none; font-weight: bold; margin-right: 20px;">←
+                Back to My Profile</a>
+            <a href="/" style="color: rgba(255,255,255,0.7); text-decoration: none;">Home Page</a>
+        </div>
+    </div>
+
+</body>
+
+</html>

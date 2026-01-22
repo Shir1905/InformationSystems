@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Add New Plane - FLYTAU</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+    <style>
+        .form-container {
+            max-width: 900px;
+            margin: 50px auto;
+            background: rgba(255, 255, 255, 0.15);
+            backdrop-filter: blur(10px);
+            padding: 50px;
+            border-radius: 25px;
+            box-shadow: 0 15px 35px rgba(0, 0, 0, 0.2);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        .form-title {
+            text-align: center;
+            margin-bottom: 40px;
+            color: white;
+            text-shadow: 1px 1px 3px rgba(0, 0, 0, 0.3);
+            margin-top: 0;
+            font-size: 2.5em;
+        }
+
+        .form-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 35px;
+        }
+
+        .form-group {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .form-group.full-width {
+            grid-column: span 2;
+        }
+
+        .form-group label {
+            color: white;
+            font-weight: 600;
+            margin-bottom: 12px;
+            margin-left: 5px;
+            font-size: 1.1em;
+            text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.2);
+        }
+
+        .form-control {
+            padding: 0 20px;
+            border-radius: 15px;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            background: rgba(255, 255, 255, 0.9);
+            font-size: 1.1em;
+            transition: all 0.3s ease;
+            outline: none;
+            width: 100%;
+            box-sizing: border-box;
+            height: 55px;
+        }
+
+        .form-control:focus {
+            background: white;
+            box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.2);
+        }
+
+        .form-control:disabled {
+            background: rgba(255, 255, 255, 0.6);
+            cursor: not-allowed;
+        }
+
+        .btn-submit {
+            grid-column: span 2;
+            margin-top: 25px;
+            padding: 18px;
+            border-radius: 15px;
+            background: linear-gradient(135deg, #2ecc71, #27ae60);
+            color: white;
+            font-weight: bold;
+            font-size: 1.3em;
+            border: none;
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s;
+            box-shadow: 0 5px 15px rgba(46, 204, 113, 0.3);
+        }
+
+        .btn-submit:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 8px 20px rgba(46, 204, 113, 0.4);
+        }
+
+        .error-box {
+            background: rgba(220, 53, 69, 0.9);
+            color: white;
+            padding: 15px;
+            border-radius: 10px;
+            margin-bottom: 25px;
+            text-align: center;
+            font-weight: bold;
+            box-shadow: 0 4px 15px rgba(220, 53, 69, 0.3);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        .info-box {
+            background: rgba(52, 152, 219, 0.3);
+            color: white;
+            padding: 15px;
+            border-radius: 10px;
+            margin-bottom: 25px;
+            text-align: center;
+            font-weight: 500;
+            box-shadow: 0 4px 15px rgba(52, 152, 219, 0.2);
+            border: 1px solid rgba(52, 152, 219, 0.5);
+        }
+
+        .info-box strong {
+            color: #ffcc00;
+        }
+
+        .conditional-fields {
+            display: none;
+            grid-column: span 2;
+        }
+
+        .conditional-fields.active {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 35px;
+        }
+
+        .conditional-fields.single-field.active {
+            grid-template-columns: 1fr;
+        }
+
+        .size-selector {
+            display: flex;
+            gap: 20px;
+            justify-content: center;
+        }
+
+        .size-option {
+            flex: 1;
+            padding: 25px;
+            background: rgba(255, 255, 255, 0.1);
+            border: 2px solid rgba(255, 255, 255, 0.2);
+            border-radius: 15px;
+            cursor: pointer;
+            text-align: center;
+            transition: all 0.3s ease;
+        }
+
+        .size-option:hover {
+            background: rgba(255, 255, 255, 0.2);
+            border-color: rgba(255, 255, 255, 0.4);
+        }
+
+        .size-option.selected {
+            background: rgba(46, 204, 113, 0.3);
+            border-color: #2ecc71;
+        }
+
+        .size-option h4 {
+            color: white;
+            font-size: 1.3em;
+            margin: 0 0 10px 0;
+        }
+
+        .size-option p {
+            color: rgba(255, 255, 255, 0.8);
+            margin: 0;
+            font-size: 0.95em;
+        }
+
+        .size-option input[type="radio"] {
+            display: none;
+        }
+
+        /* Full width for single column on mobile */
+        @media (max-width: 768px) {
+            .form-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .btn-submit,
+            .form-group.full-width,
+            .conditional-fields {
+                grid-column: span 1;
+            }
+
+            .conditional-fields.active {
+                grid-template-columns: 1fr;
+            }
+
+            .size-selector {
+                flex-direction: column;
+            }
+        }
+    </style>
+</head>
+
+<body class="homepage-bg">
+
+    <!-- Standardized Top Navbar -->
+    <div
+        style="width: 100%; box-sizing: border-box; display: flex; justify-content: space-between; align-items: flex-start; padding: 10px 20px;">
+        <!-- Left: Logo & Welcome -->
+        <div style="display: flex; flex-direction: row; align-items: flex-start;">
+            <a href="/">
+                <img src="{{ url_for('static', filename='logo.png') }}" alt="FLYTAU Logo" class="logo-blend-mode"
+                    style="max-width: 110px; height: auto; cursor: pointer;">
+            </a>
+
+            <span
+                style="margin-left: 15px; margin-top: 5px; color: #ddd; font-weight: bold; text-shadow: 1px 1px 2px rgba(0,0,0,0.8); font-size: 1.1em;">
+                Welcome, <span style="color: #fff;">{{ session.first_name }}</span>
+            </span>
+        </div>
+
+        <!-- Right: Navigation -->
+        <nav class="top-nav" style="position: static; margin-top: 5px;">
+            <a href="/admin" style="color: #ffcc00;">Admin Dashboard</a>
+            <a href="/logout" style="color: #ff9999;">Logout</a>
+        </nav>
+    </div>
+
+    <!-- Move header up slightly to match manager page feel -->
+    <div style="margin-top: -30px;">
+        <div class="form-container">
+            <h1 class="form-title">✈️ Add New Plane</h1>
+
+            {% if error %}
+            <div class="error-box">
+                ⚠️ {{ error }}
+            </div>
+            {% endif %}
+
+            <div class="info-box">
+                <strong>Plane ID:</strong> {{ next_plane_id }} &nbsp;|&nbsp;
+                <strong>Purchase Date:</strong> {{ today_date.split('-') | reverse | join('-') }}
+            </div>
+
+            <form method="POST" action="/create_plane" id="planeForm">
+                <input type="hidden" name="plane_id" value="{{ next_plane_id }}">
+                <input type="hidden" name="purchase_date" value="{{ today_date }}">
+
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label>Manufacturer</label>
+                        <select name="manufacturer" class="form-control" required>
+                            {% for mfr in manufacturers %}
+                            <option value="{{ mfr }}">{{ mfr }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label>Plane ID (Auto)</label>
+                        <input type="text" class="form-control" value="{{ next_plane_id }}" disabled>
+                    </div>
+
+                    <div class="form-group full-width">
+                        <label>Plane Size</label>
+                        <div class="size-selector">
+                            <a href="/create_plane?size=BIG"
+                                class="size-option {% if selected_size == 'BIG' %}selected{% endif %}"
+                                style="text-decoration: none;">
+                                <h4>🛫 BIG</h4>
+                                <p>150+ seats<br>Business & Economy classes</p>
+                            </a>
+                            <a href="/create_plane?size=SMALL"
+                                class="size-option {% if selected_size == 'SMALL' %}selected{% endif %}"
+                                style="text-decoration: none;">
+                                <h4>🛩️ SMALL</h4>
+                                <p>90-150 seats<br>Economy class only</p>
+                            </a>
+                        </div>
+                        <input type="hidden" name="size" value="{{ selected_size }}">
+                    </div>
+
+                    <!-- BIG Plane Fields -->
+                    {% if selected_size == 'BIG' %}
+                    <div class="conditional-fields active" id="big-plane-fields">
+                        <div class="form-group">
+                            <label>Business Class Rows</label>
+                            <input type="number" name="business_rows" class="form-control" min="0" max="10"
+                                placeholder="0-10 rows" required>
+                        </div>
+                        <div class="form-group">
+                            <label>Economy Class Rows</label>
+                            <input type="number" name="tourist_rows" class="form-control" min="1" max="50"
+                                placeholder="Rows (total must be 25+ for 150 seats)" required>
+                        </div>
+                    </div>
+                    {% endif %}
+
+                    <!-- SMALL Plane Fields -->
+                    {% if selected_size == 'SMALL' %}
+                    <div class="conditional-fields single-field active" id="small-plane-fields">
+                        <div class="form-group">
+                            <label>Total Economy Seats</label>
+                            <input type="number" name="tourist_seats" class="form-control" min="90" max="150" step="6"
+                                placeholder="90-150 seats (multiples of 6)" required>
+                        </div>
+                    </div>
+                    {% endif %}
+
+                    {% if not selected_size %}
+                    <div
+                        style="grid-column: span 2; text-align: center; padding: 20px; background: rgba(255,255,255,0.1); border-radius: 10px;">
+                        <p style="color: #ffcccc;">Please select a plane size above to continue.</p>
+                    </div>
+                    {% else %}
+                    <button type="submit" class="btn-submit">Add Plane ✓</button>
+                    {% endif %}
+                </div>
+            </form>
+        </div>
+
+        <!-- Standardized Footer Links -->
+        <div style="text-align: center; margin-bottom: 30px; margin-top: -15px;">
+            <a href="/"
+                style="color: rgba(255,255,255,0.7); text-decoration: none; margin-right: 20px; font-weight: 600; transition: color 0.2s;">
+                Back to Home
+            </a>
+            <span style="color: rgba(255,255,255,0.3);">|</span>
+            <a href="/admin"
+                style="color: #ffcc00; text-decoration: none; margin-left: 20px; font-weight: 600; transition: color 0.2s;">
+                Admin Dashboard
+            </a>
+        </div>
+    </div>
+</body>
+
+</html>

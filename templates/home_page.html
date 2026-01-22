@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>FLYTAU Homepage</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+    <style>
+        /* CSS ייעודי לעמוד הבית - חיפוש רוחבי ומקצועי */
+        .search-container {
+            max-width: 1100px;
+            /* רחב יותר */
+            background: rgba(255, 255, 255, 0.2);
+            /* שקיפות מודרנית */
+            backdrop-filter: blur(15px);
+            padding: 25px 40px;
+            border-radius: 50px;
+            /* פינות עגולות מאוד (Pill shape) */
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            margin-top: 60px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+        }
+
+        .search-form {
+            display: flex;
+            /* תצוגה בשורה */
+            align-items: flex-end;
+            /* יישור לתחתית כדי שהכפתור יתיישר עם השדות */
+            gap: 15px;
+            /* מרווח בין האלמנטים */
+            width: 100%;
+        }
+
+        .form-group {
+            flex: 1;
+            /* כל שדה תופס מקום שווה */
+            display: flex;
+            flex-direction: column;
+        }
+
+        .form-group label {
+            color: #fff;
+            margin-bottom: 8px;
+            margin-top: 0;
+            font-size: 0.9em;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+        }
+
+        /* עיצוב רגיל לשדה התאריך והטקסט שלא ב-Select2 */
+        .form-group input {
+            width: 100%;
+            padding: 15px 20px;
+            border-radius: 30px;
+            border: 1px solid #ddd;
+            /* גבול רגיל */
+            background: #ffffff;
+            color: #333;
+            /* טקסט כהה */
+            font-size: 16px;
+            margin-bottom: 0;
+            height: 50px;
+            /* גובה אחיד */
+        }
+
+        .form-group input:focus {
+            outline: none;
+            border-color: #ff8c00;
+            background: #fff;
+        }
+
+        .search-btn {
+            flex: 0 0 auto;
+            /* לא מתכווץ ולא גדל יותר מהתוכן */
+            width: auto;
+            padding: 0 40px;
+            /* פאדינג אופקי, גובה נקבע ע"י גובה השורה */
+            height: 50px;
+            /* גובה אחיד לשדות */
+            margin-top: 0;
+            margin-bottom: 0;
+            /* יישור */
+            border-radius: 30px;
+            background: linear-gradient(135deg, #ff8c00 0%, #ff5e00 100%);
+            box-shadow: 0 4px 15px rgba(255, 140, 0, 0.4);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            font-size: 16px;
+            font-weight: bold;
+            color: white;
+            border: none;
+            cursor: pointer;
+            transition: transform 0.2s;
+        }
+
+        .search-btn:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 6px 20px rgba(255, 140, 0, 0.6);
+        }
+
+        /* כפתורי התחברות / ניווט הועברו ל-styles.css */
+    </style>
+</head>
+
+<body class="homepage-bg">
+
+    <!-- Top Bar: Logo (Left) and Nav (Right) -->
+    <div
+        style="width: 100%; box-sizing: border-box; display: flex; justify-content: space-between; align-items: flex-start; padding: 10px 20px;">
+        <!-- Left: Logo & Welcome -->
+        <div style="display: flex; flex-direction: row; align-items: flex-start;">
+            <a href="/">
+                <img src="{{ url_for('static', filename='logo.png') }}" alt="FLYTAU Logo" class="logo-blend-mode"
+                    style="max-width: 110px; height: auto; cursor: pointer;">
+            </a>
+
+            {% if session.first_name %}
+            <span
+                style="margin-left: 15px; margin-top: 5px; color: #ddd; font-weight: bold; text-shadow: 1px 1px 2px rgba(0,0,0,0.8); font-size: 1.1em;">
+                Welcome, <span style="color: #fff;">{{ session.first_name }}</span>
+            </span>
+            {% else %}
+            <span
+                style="margin-left: 15px; margin-top: 5px; color: #ddd; font-weight: bold; text-shadow: 1px 1px 2px rgba(0,0,0,0.8); font-size: 1.1em;">
+                Welcome Guest
+            </span>
+            {% endif %}
+        </div>
+
+        <!-- Right: Navigation -->
+        <nav class="top-nav" style="position: static; margin-top: 5px;">
+            {% if session.first_name %}
+            {% if session.is_admin %}
+            <a href="/admin" style="color: #ffcc00;">Admin Dashboard</a>
+            <a href="/logout" style="color: #ff9999;">Logout</a>
+            {% else %}
+            <a href="/dashboard">My Profile</a>
+            <a href="/orders?filter=occurred">Flight History</a>
+            <a href="/logout" style="color: #ff9999;">Logout</a>
+            {% endif %}
+            {% else %}
+            <a href="/lookup">Find My Order</a>
+            <a href="/login?role=customer">Login</a>
+            <a href="/register">Register</a>
+            <a href="/login?role=admin" style="color: #ffcc00;">Admin Login</a>
+            {% endif %}
+        </nav>
+    </div>
+
+    <!-- Main Title - Centered Below Top Bar -->
+    <header style="width: 100%; box-sizing: border-box; text-align: center; padding: 0 0 10px 0; margin-top: -20px;">
+        <h1 style="margin: 0; color: white; text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5); font-size: 3.5em;">
+            FLYTAU
+        </h1>
+        <p
+            style="margin: 5px 0 0 0; color: white; text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5); font-size: 2.5em; font-weight: 600;">
+            Flight Booking System
+        </p>
+    </header>
+
+    <main>
+        <div class="search-container">
+            <form method="POST" action="/" class="search-form">
+                <div class="form-group">
+                    <label for="origin">From</label>
+                    <input list="airports_data" name="origin" id="origin" placeholder="Type City or Code (e.g. TLV)"
+                        required autocomplete="off">
+                </div>
+
+                <div class="form-group">
+                    <label for="destination">To</label>
+                    <input list="airports_data" name="destination" id="destination" placeholder="Type City or Code..."
+                        required autocomplete="off">
+                </div>
+
+                <div class="form-group">
+                    <label for="date">Date</label>
+                    <input type="date" name="date" id="date">
+                </div>
+
+                <datalist id="airports_data">
+                    {% for code, city in airports %}
+                    <option value="{{ city }} ({{ code }})"></option>
+                    {% endfor %}
+                </datalist>
+
+                <button type="submit" class="search-btn">Search</button>
+            </form>
+
+
+        </div>
+
+        {% if flights %}
+        <div class="results-container" style="margin-top: 50px;">
+            <h3>Flight Results</h3>
+            <table class="flights-table">
+                <thead>
+                    <tr>
+                        <th>Flight No.</th>
+                        <th>Origin</th>
+                        <th>Destination</th>
+                        <th>Departure</th>
+                        <th>Arrival</th>
+                        <th>Duration</th>
+                        <th>Price</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for flight in flights %}
+                    <tr>
+                        <td>{{ flight.flight_id }}</td>
+                        <td>{{ flight.origin }}</td>
+                        <td>{{ flight.destination }}</td>
+                        <td>{{ flight.departure_time }}</td>
+                        <td>{{ flight.arrival_time }}</td>
+                        <td>{{ flight.duration }}</td>
+                        <td>${{ flight.price }}</td>
+                        <td>
+                            <form method="POST" action="/select_flight">
+                                <input type="hidden" name="flight_num" value="{{ flight.flight_num }}">
+                                <button type="submit" class="book-btn">Book Now</button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% elif request.method == 'POST' %}
+        <div class="no-results-message"
+            style="margin-top: 30px; text-align: center; background: rgba(0,0,0,0.5); padding: 20px; border-radius: 10px;">
+            <h3>No flights found for this route. 🌍</h3>
+            <p>Try changing the date or destination.</p>
+        </div>
+        {% endif %}
+
+    </main>
+
+</body>
+
+</html>

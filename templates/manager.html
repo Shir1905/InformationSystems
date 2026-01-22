@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Flight Manager - FLYTAU</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+    <style>
+        .manager-container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 0 20px 20px 20px;
+        }
+
+        .manager-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 30px;
+        }
+
+        .filter-bar {
+            background: rgba(255, 255, 255, 0.2);
+            padding: 15px;
+            border-radius: 15px;
+            display: flex;
+            gap: 15px;
+            align-items: center;
+            justify-content: space-between;
+            backdrop-filter: blur(5px);
+            margin-bottom: 20px;
+        }
+
+        .flights-table {
+            width: 100%;
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 15px;
+            overflow: hidden;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+            border-collapse: collapse;
+            table-layout: fixed;
+            /* Fix column widths */
+        }
+
+        .flights-table th {
+            background: #1e3c72;
+            color: white;
+            padding: 15px;
+            text-align: left;
+            white-space: nowrap;
+            /* Prevent headers from breaking */
+        }
+
+        /* Define fixed widths for columns */
+        .flights-table th:nth-child(1) {
+            width: 80px;
+        }
+
+        /* Flight # */
+        .flights-table th:nth-child(2) {
+            width: 150px;
+        }
+
+        /* Date */
+        .flights-table th:nth-child(3) {
+            width: auto;
+        }
+
+        /* Route (Flexible) */
+        .flights-table th:nth-child(4) {
+            width: 120px;
+        }
+
+        /* Status */
+        .flights-table th:nth-child(5) {
+            width: 100px;
+        }
+
+        /* Bookings */
+        .flights-table th:nth-child(6) {
+            width: 160px;
+        }
+
+        /* Actions */
+
+        .flights-table td {
+            padding: 12px 15px;
+            border-bottom: 1px solid #eee;
+            color: #333;
+        }
+
+        .status-badge {
+            padding: 5px 10px;
+            border-radius: 20px;
+            font-size: 0.8em;
+            font-weight: bold;
+        }
+
+        .status-active {
+            background: #d4edda;
+            color: #155724;
+        }
+
+        .status-cancelled {
+            background: #f8d7da;
+            color: #721c24;
+        }
+
+        .status-delayed {
+            background: #fff3cd;
+            color: #856404;
+        }
+
+
+
+        .status-occurred {
+            background: #e2e3e5;
+            color: #383d41;
+        }
+
+        .action-btn {
+            padding: 6px 12px;
+            border-radius: 6px;
+            text-decoration: none;
+            font-size: 0.9em;
+            font-weight: bold;
+            border: none;
+            cursor: pointer;
+            transition: 0.2s;
+        }
+
+        .btn-cancel {
+            background: #dc3545;
+            color: white;
+        }
+
+        .btn-cancel:hover {
+            background: #c82333;
+        }
+
+        .btn-disabled {
+            background: #e9ecef;
+            color: #6c757d;
+            cursor: not-allowed;
+            border: 1px solid #ced4da;
+        }
+
+        .btn-cancelled-disabled {
+            background: #f8d7da;
+            color: #721c24;
+            cursor: not-allowed;
+            border: 1px solid #f5c6cb;
+        }
+
+        .filter-bar {
+            background: rgba(255, 255, 255, 0.15);
+            padding: 20px 30px;
+            border-radius: 20px;
+            display: flex;
+            gap: 20px;
+            align-items: center;
+            justify-content: space-between;
+            backdrop-filter: blur(10px);
+            margin-bottom: 25px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.1);
+        }
+
+        .filter-form {
+            display: flex;
+            gap: 15px;
+            align-items: center;
+        }
+
+        .filter-label {
+            color: white;
+            font-weight: 600;
+            font-size: 1.05em;
+            text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.2);
+        }
+
+        .filter-select {
+            height: 45px;
+            /* Bigger height */
+            min-width: 250px;
+            /* Wider */
+            padding: 0 15px;
+            border-radius: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            background: rgba(255, 255, 255, 0.9);
+            color: #333;
+            font-size: 1em;
+            /* Larger text */
+            cursor: pointer;
+            transition: all 0.3s ease;
+            outline: none;
+            box-sizing: border-box;
+        }
+
+        .filter-select:focus {
+            background: white;
+            box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.2);
+        }
+
+        .btn-filter {
+            height: 36px;
+            /* Smaller height */
+            padding: 0 15px;
+            border-radius: 10px;
+            /* Slightly tighter radius */
+            background: linear-gradient(135deg, #1e3c72, #2a5298);
+            color: white;
+            border: none;
+            cursor: pointer;
+            font-weight: bold;
+            font-size: 0.85em;
+            /* Smaller font */
+            transition: transform 0.2s, box-shadow 0.2s;
+            box-shadow: 0 3px 6px rgba(0, 0, 0, 0.1);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            /* Center text horizontally */
+            box-sizing: border-box;
+            transform: translateY(-15px);
+            /* Increased lift to -15px per user request */
+        }
+
+        .btn-filter:hover {
+            transform: translateY(-4px);
+            /* Increased lift on hover */
+            box-shadow: 0 6px 12px rgba(0, 0, 0, 0.2);
+            background: linear-gradient(135deg, #2a5298, #1e3c72);
+        }
+
+        .btn-create {
+            background: linear-gradient(135deg, #00b09b, #96c93d);
+            /* Fresh Green Gradient */
+            color: white;
+            padding: 12px 25px;
+            border-radius: 30px;
+            text-decoration: none;
+            font-weight: bold;
+            font-size: 1em;
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.2);
+            transition: all 0.3s ease;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .btn-create:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3);
+            filter: brightness(1.1);
+        }
+    </style>
+</head>
+
+<body class="homepage-bg">
+
+    <!-- Standardized Top Navbar -->
+    <div
+        style="width: 100%; box-sizing: border-box; display: flex; justify-content: space-between; align-items: flex-start; padding: 10px 20px;">
+        <!-- Left: Logo & Welcome -->
+        <div style="display: flex; flex-direction: row; align-items: flex-start;">
+            <a href="/">
+                <img src="{{ url_for('static', filename='logo.png') }}" alt="FLYTAU Logo" class="logo-blend-mode"
+                    style="max-width: 110px; height: auto; cursor: pointer;">
+            </a>
+
+            <span
+                style="margin-left: 15px; margin-top: 5px; color: #ddd; font-weight: bold; text-shadow: 1px 1px 2px rgba(0,0,0,0.8); font-size: 1.1em;">
+                Welcome, <span style="color: #fff;">{{ session.first_name }}</span>
+            </span>
+        </div>
+
+        <!-- Right: Navigation -->
+        <nav class="top-nav" style="position: static; margin-top: 5px;">
+            <a href="/admin" style="color: #ffcc00;">Admin Dashboard</a>
+            <a href="/logout" style="color: #ff9999;">Logout</a>
+        </nav>
+    </div>
+
+    <!-- Spacer removed -->
+    <!-- Spacer -->
+
+    <header style="padding: 10px 0 5px 0; text-align: center; color: white; margin-top: -30px;">
+        <h1 style="margin-top: 0; margin-bottom: 20px;">Manage Flights</h1>
+    </header>
+
+    <main class="manager-container">
+
+        {% if request.args.get('msg') %}
+        <div
+            style="background: #d4edda; color: #155724; padding: 15px; border-radius: 10px; margin-bottom: 20px; text-align: center;">
+            {{ request.args.get('msg') }}
+        </div>
+        {% endif %}
+
+        <div class="filter-bar">
+            <form action="/manager" method="GET" class="filter-form">
+
+                <select name="status" class="filter-select">
+                    <option value="ALL" {% if current_filter=='ALL' %}selected{% endif %}>All Flights</option>
+                    <option value="ACTIVE" {% if current_filter=='ACTIVE' %}selected{% endif %}>Active</option>
+                    <option value="CANCELLED_BY_SYSTEM" {% if current_filter=='CANCELLED_BY_SYSTEM' %}selected{% endif %}>Cancelled</option>
+                    <option value="OCCURRED" {% if current_filter=='OCCURRED' %}selected{% endif %}>Occurred</option>
+                    <option value="FULL" {% if current_filter=='FULL' %}selected{% endif %}>Full</option>
+                </select>
+                <button type="submit" class="btn-filter">Filter</button>
+            </form>
+
+            <a href="/create_flight" class="btn-create">
+                <span style="font-size: 1.2em;">+</span> Create New Flight
+            </a>
+        </div>
+
+        <table class="flights-table">
+            <thead>
+                <tr>
+                    <th>Flight #</th>
+                    <th>Date & Time</th>
+                    <th>Route</th>
+                    <th>Status</th>
+                    <th>Bookings</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for flight in flights %}
+                <tr>
+                    <td><strong>{{ flight.flight_num }}</strong></td>
+                    <td>
+                        <div>{{ flight.date }}</div>
+                        <div style="font-size: 0.9em; color: #666;">{{ flight.time }}</div>
+                        {% if flight.hours_until < 0 %} <span style="font-size: 0.8em; color: #999;">(Past)</span>
+                            {% else %}
+                            <span style="font-size: 0.8em; color: green;">(In {{ flight.hours_until|round|int
+                                }}h)</span>
+                            {% endif %}
+                    </td>
+                    <td>{{ flight.origin }} ➝ {{ flight.destination }}</td>
+                    <td>
+                        <span class="status-badge status-{{ flight.status|lower }}">
+                            {{ flight.status }}
+                        </span>
+                    </td>
+                    <td>{{ flight.booked_seats }}</td>
+                    <td>
+                        {% if flight.can_cancel %}
+                        <a href="/admin/cancel_flight/{{ flight.flight_num }}" class="action-btn btn-cancel">Cancel
+                            Flight</a>
+                        {% elif flight.status == 'CANCELLED_BY_SYSTEM' %}
+                        <button class="action-btn btn-cancelled-disabled" disabled>Cancelled</button>
+                        {% elif flight.status == 'OCCURRED' %}
+                        <button class="action-btn btn-disabled" disabled
+                            style="background: #e2e3e5; color: #383d41; border: 1px solid #d6d8db;">Occurred</button>
+                        {% elif flight.hours_until is defined and flight.hours_until < 0 %} <button
+                            class="action-btn btn-disabled" disabled>Past Flight</button>
+                            {% elif flight.hours_until is defined and flight.hours_until <= 72 %} <button
+                                class="action-btn btn-disabled" disabled title="Less than 72h">Too Late</button>
+                                {% else %}
+                                <button class="action-btn btn-disabled" disabled>{{ flight.status }}</button>
+                                {% endif %}
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="6" style="text-align: center; padding: 30px;">
+                        <h3>No flights found matching filter.</h3>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </main>
+
+    <div style="text-align: center; margin-bottom: 30px; margin-top: -25px;">
+        <a href="/"
+            style="color: rgba(255,255,255,0.7); text-decoration: none; margin-right: 20px; font-weight: 600; transition: color 0.2s;">
+            Back to Home
+        </a>
+        <span style="color: rgba(255,255,255,0.3);">|</span>
+        <a href="/admin"
+            style="color: #ffcc00; text-decoration: none; margin-left: 20px; font-weight: 600; transition: color 0.2s;">
+            Admin Dashboard
+        </a>
+    </div>
+
+</body>
+
+</html>

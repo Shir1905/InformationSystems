@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Select Seats - FLYTAU</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+    <style>
+        /* Airplane Cabin Styling */
+        .cabin-container {
+            background: linear-gradient(180deg, #2c3e50 0%, #34495e 100%);
+            /* Less aggressive curve for a wider cabin feel */
+            border-radius: 200px 200px 30px 30px;
+            padding: 180px 50px 60px 50px;
+            max-width: 580px;
+            margin: 0 auto;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+            position: relative;
+        }
+
+        .cabin-container::before {
+            content: "✈️ FRONT";
+            position: absolute;
+            top: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #95a5a6;
+            font-size: 12px;
+            font-weight: bold;
+        }
+
+        .seat-row {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            margin-bottom: 8px;
+        }
+
+        .row-number {
+            width: 25px;
+            color: #95a5a6;
+            font-weight: bold;
+            font-size: 14px;
+            text-align: center;
+        }
+
+        .left-seats,
+        .right-seats {
+            display: flex;
+            gap: 5px;
+        }
+
+        .aisle {
+            width: 40px;
+            text-align: center;
+            color: #7f8c8d;
+            font-size: 10px;
+        }
+
+        .seat-box {
+            width: 45px;
+            height: 45px;
+            border-radius: 8px 8px 5px 5px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            font-size: 11px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            position: relative;
+        }
+
+        .seat-box.available {
+            background: linear-gradient(180deg, #27ae60 0%, #2ecc71 100%);
+            color: white;
+            border: 2px solid #1e8449;
+        }
+
+        .seat-box.available:hover {
+            background: linear-gradient(180deg, #2ecc71 0%, #58d68d 100%);
+            transform: scale(1.1);
+            box-shadow: 0 4px 15px rgba(46, 204, 113, 0.5);
+        }
+
+        .seat-box.taken {
+            background: linear-gradient(180deg, #7f8c8d 0%, #95a5a6 100%);
+            color: #bdc3c7;
+            border: 2px solid #5d6d7e;
+            cursor: not-allowed;
+        }
+
+        .seat-box.selected {
+            background: linear-gradient(180deg, #e67e22 0%, #f39c12 100%);
+            color: white;
+            border: 2px solid #d35400;
+            box-shadow: 0 4px 15px rgba(243, 156, 18, 0.5);
+        }
+
+        .seat-checkbox {
+            display: none;
+        }
+
+        .seat-checkbox:checked+.seat-box {
+            background: linear-gradient(180deg, #e67e22 0%, #f39c12 100%);
+            color: white;
+            border: 2px solid #d35400;
+            box-shadow: 0 4px 15px rgba(243, 156, 18, 0.5);
+        }
+
+        .legend {
+            display: flex;
+            justify-content: center;
+            gap: 20px;
+            margin-top: 20px;
+            flex-wrap: wrap;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            color: #ddd;
+            font-size: 13px;
+        }
+
+        .legend-box {
+            width: 20px;
+            height: 20px;
+            border-radius: 4px;
+        }
+
+        .legend-box.available {
+            background: #2ecc71;
+        }
+
+        .legend-box.selected {
+            background: #f39c12;
+        }
+
+        .legend-box.taken {
+            background: #95a5a6;
+        }
+
+        .column-headers {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            margin-bottom: 15px;
+            padding: 0 25px;
+        }
+
+        .column-headers .left-cols,
+        .column-headers .right-cols {
+            display: flex;
+            gap: 5px;
+        }
+
+        .column-headers span {
+            width: 45px;
+            text-align: center;
+            color: #f39c12;
+            font-weight: bold;
+            font-size: 14px;
+        }
+
+        .column-headers .aisle-space {
+            width: 40px;
+        }
+    </style>
+</head>
+
+<body class="homepage-bg">
+
+    <!-- Top Bar: Logo (Left) and Nav (Right) -->
+    <div
+        style="width: 100%; box-sizing: border-box; display: flex; justify-content: space-between; align-items: flex-start; padding: 10px 20px;">
+        <!-- Left: Logo & Welcome -->
+        <div style="display: flex; flex-direction: row; align-items: flex-start;">
+            <a href="/">
+                <img src="{{ url_for('static', filename='logo.png') }}" alt="FLYTAU Logo" class="logo-blend-mode"
+                    style="max-width: 110px; height: auto; cursor: pointer;">
+            </a>
+
+            {% if session.first_name %}
+            <span
+                style="margin-left: 15px; margin-top: 5px; color: #ddd; font-weight: bold; text-shadow: 1px 1px 2px rgba(0,0,0,0.8); font-size: 1.1em;">
+                Welcome, <span style="color: #fff;">{{ session.first_name }}</span>
+            </span>
+            {% else %}
+            <span
+                style="margin-left: 15px; margin-top: 5px; color: #ddd; font-weight: bold; text-shadow: 1px 1px 2px rgba(0,0,0,0.8); font-size: 1.1em;">
+                Welcome Guest
+            </span>
+            {% endif %}
+        </div>
+
+        <!-- Right: Navigation -->
+        <nav class="top-nav" style="position: static; margin-top: 5px;">
+            {% if session.first_name %}
+            {% if session.is_admin %}
+            <a href="/admin" style="color: #ffcc00;">Admin Dashboard</a>
+            <a href="/logout" style="color: #ff9999;">Logout</a>
+            {% else %}
+            <a href="/dashboard">My Profile</a>
+            <a href="/orders?filter=occurred">Flight History</a>
+            <a href="/logout" style="color: #ff9999;">Logout</a>
+            {% endif %}
+            {% else %}
+            <a href="/lookup">Find My Order</a>
+            <a href="/login?role=customer">Login</a>
+            <a href="/register">Register</a>
+            <a href="/login?role=admin" style="color: #ffcc00;">Admin Login</a>
+            {% endif %}
+        </nav>
+    </div>
+
+    <!-- Page Title - Centered -->
+    <div style="text-align: center; margin-bottom: 20px; margin-top: -50px;">
+        <h1 style="margin: 0; color: white; text-shadow: 2px 2px 4px rgba(0,0,0,0.5);">Step 1: Select Your Seats ✈️</h1>
+        <h3 style="margin: 10px 0 0 0; color: #ddd;">Flight #{{ flight_num }}</h3>
+    </div>
+
+    <main>
+        <div class="search-container" style="max-width: 700px;">
+            <p style="text-align: center; margin-bottom: 20px;">Click on available seats to select them.</p>
+
+            <form method="POST" action="/checkout">
+                <input type="hidden" name="flight_num" value="{{ flight_num }}">
+
+                <div class="cabin-container">
+                    <!-- Column Headers -->
+                    <div class="column-headers">
+                        <div class="left-cols">
+                            <span>A</span>
+                            <span>B</span>
+                            <span>C</span>
+                        </div>
+                        <div class="aisle-space"></div>
+                        <div class="right-cols">
+                            <span>D</span>
+                            <span>E</span>
+                            <span>F</span>
+                        </div>
+                    </div>
+
+                    <!-- Seat Rows -->
+                    {% set letters = ['A', 'B', 'C', 'D', 'E', 'F'] %}
+                    {% set total_rows = (seats|length / 6)|int + (1 if seats|length % 6 > 0 else 0) %}
+
+                    {% for row_num in range(1, total_rows + 1) %}
+                    <div class="seat-row">
+                        <div class="row-number">{{ row_num }}</div>
+
+                        <!-- Left side: A, B, C -->
+                        <div class="left-seats">
+                            {% for letter in ['A', 'B', 'C'] %}
+                            {% set seat_id = row_num|string ~ letter %}
+                            {% if seat_id in seats %}
+                            {% if seat_id in taken_seats %}
+                            <div class="seat-box taken">{{ letter }}</div>
+                            {% else %}
+                            <input type="checkbox" id="seat-{{ seat_id }}" name="seats" value="{{ seat_id }}"
+                                class="seat-checkbox">
+                            <label for="seat-{{ seat_id }}" class="seat-box available">{{ letter }}</label>
+                            {% endif %}
+                            {% endif %}
+                            {% endfor %}
+                        </div>
+
+                        <!-- Aisle -->
+                        <div class="aisle"></div>
+
+                        <!-- Right side: D, E, F -->
+                        <div class="right-seats">
+                            {% for letter in ['D', 'E', 'F'] %}
+                            {% set seat_id = row_num|string ~ letter %}
+                            {% if seat_id in seats %}
+                            {% if seat_id in taken_seats %}
+                            <div class="seat-box taken">{{ letter }}</div>
+                            {% else %}
+                            <input type="checkbox" id="seat-{{ seat_id }}" name="seats" value="{{ seat_id }}"
+                                class="seat-checkbox">
+                            <label for="seat-{{ seat_id }}" class="seat-box available">{{ letter }}</label>
+                            {% endif %}
+                            {% endif %}
+                            {% endfor %}
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+
+                <!-- Legend -->
+                <div class="legend">
+                    <div class="legend-item">
+                        <div class="legend-box available"></div>
+                        Available
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-box selected"></div>
+                        Selected
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-box taken"></div>
+                        Taken
+                    </div>
+                </div>
+
+                <button type="submit" class="confirm-btn" style="margin-top: 30px;">Continue to Passenger Details
+                    →</button>
+
+            </form>
+
+            <div class="auth-links" style="margin-top: 20px; text-align: center;">
+                <a href="/" style="color: white;">← Back to Search</a>
+            </div>
+        </div>
+    </main>
+
+</body>
+
+</html>

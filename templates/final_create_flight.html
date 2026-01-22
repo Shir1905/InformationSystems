@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Create Flight - Step 2 - FLYTAU</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+    <style>
+        .form-container {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(20px);
+            padding: 40px;
+            border-radius: 30px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            max-width: 800px;
+            margin: 50px auto;
+        }
+
+        .flight-info {
+            background: rgba(0, 0, 0, 0.3);
+            padding: 20px;
+            border-radius: 15px;
+            margin-bottom: 30px;
+            color: white;
+        }
+
+        .flight-info p {
+            margin: 5px 0;
+        }
+
+        label {
+            display: block;
+            margin-top: 15px;
+            color: white;
+            font-weight: bold;
+        }
+
+        select,
+        input[type="number"] {
+            width: 100%;
+            padding: 10px;
+            margin-top: 5px;
+            border-radius: 10px;
+            border: none;
+        }
+
+        .hint {
+            color: #ffcc00;
+            font-size: 0.9em;
+            margin-top: 5px;
+        }
+
+        .checkbox-group {
+            background: rgba(255, 255, 255, 0.1);
+            padding: 15px;
+            border-radius: 10px;
+            max-height: 200px;
+            /* Reverted for pilots */
+            overflow-y: auto;
+            margin-top: 5px;
+        }
+
+        .checkbox-group-large {
+            max-height: 350px;
+            /* Specific height for flight attendants */
+        }
+
+        .checkbox-item {
+            display: flex;
+            align-items: center;
+            padding: 8px 10px;
+            margin: 5px 0;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 8px;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        .checkbox-item:hover {
+            background: rgba(255, 255, 255, 0.2);
+        }
+
+        .checkbox-item input[type="checkbox"] {
+            width: 20px;
+            height: 20px;
+            margin-right: 10px;
+            cursor: pointer;
+        }
+
+        .checkbox-item label {
+            margin: 0;
+            cursor: pointer;
+            flex: 1;
+        }
+
+        button {
+            margin-top: 30px;
+            padding: 15px 40px;
+            background: linear-gradient(135deg, #ff8c00 0%, #ff5e00 100%);
+            border: none;
+            border-radius: 25px;
+            color: white;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        button:hover {
+            transform: translateY(-2px);
+        }
+
+        .error-box {
+            background: linear-gradient(135deg, #ff4444 0%, #cc0000 100%);
+            color: white;
+            padding: 15px 20px;
+            border-radius: 15px;
+            margin-bottom: 20px;
+            text-align: center;
+            font-weight: bold;
+            font-size: 1.1em;
+            box-shadow: 0 4px 15px rgba(255, 0, 0, 0.3);
+            animation: shake 0.5s ease-in-out;
+        }
+
+        @keyframes shake {
+
+            0%,
+            100% {
+                transform: translateX(0);
+            }
+
+            25% {
+                transform: translateX(-5px);
+            }
+
+            75% {
+                transform: translateX(5px);
+            }
+        }
+    </style>
+</head>
+
+<body class="homepage-bg">
+    <!-- Standardized Top Navbar -->
+    <div
+        style="width: 100%; box-sizing: border-box; display: flex; justify-content: space-between; align-items: flex-start; padding: 10px 20px;">
+        <!-- Left: Logo & Welcome -->
+        <div style="display: flex; flex-direction: row; align-items: flex-start;">
+            <a href="/">
+                <img src="{{ url_for('static', filename='logo.png') }}" alt="FLYTAU Logo" class="logo-blend-mode"
+                    style="max-width: 110px; height: auto; cursor: pointer;">
+            </a>
+
+            <span
+                style="margin-left: 15px; margin-top: 5px; color: #ddd; font-weight: bold; text-shadow: 1px 1px 2px rgba(0,0,0,0.8); font-size: 1.1em;">
+                Welcome, <span style="color: #fff;">{{ session.first_name }}</span>
+            </span>
+        </div>
+
+        <!-- Right: Navigation -->
+        <nav class="top-nav" style="position: static; margin-top: 5px;">
+            <a href="/admin" style="color: #ffcc00;">Admin Dashboard</a>
+            <a href="/logout" style="color: #ff9999;">Logout</a>
+        </nav>
+    </div>
+
+    <div class="form-container" style="margin-top: -30px;">
+        <header style="text-align: center; margin-bottom: 20px;">
+            <h1 style="color: white;">Create Flight - Final Step</h1>
+        </header>
+
+        {% if error %}
+        <div class="error-box">
+            {{ error }}
+        </div>
+        {% endif %}
+
+        <div class="flight-info">
+            <p><strong>Flight Number:</strong> {{ flight_num }}</p>
+            <p><strong>Route:</strong> {{ origin }} → {{ destination }}</p>
+            <p><strong>Date:</strong> {{ date }}</p>
+            <p><strong>Time:</strong> {{ time }}</p>
+            <p><strong>Duration:</strong> {{ duration }} hours</p>
+            {% if duration > 6 %}
+            <p style="color: #ffcc00;">⚠️ Long flight - requires qualified crew and BIG plane</p>
+            {% endif %}
+        </div>
+
+        <form method="POST" action="/final_create_flight">
+            <!-- Hidden fields to pass data -->
+            <input type="hidden" name="flight_num" value="{{ flight_num }}">
+            <input type="hidden" name="origin" value="{{ origin }}">
+            <input type="hidden" name="destination" value="{{ destination }}">
+            <input type="hidden" name="date" value="{{ date }}">
+            <input type="hidden" name="time" value="{{ time }}">
+            <input type="hidden" name="duration" value="{{ duration }}">
+
+            <label>Select a Plane:</label>
+            <select name="plane" id="plane" required>
+                <option value="">-- Select Plane --</option>
+                {% for plane in planes %}
+                <option value="{{ plane[0] }}">{{ plane[0] }} - {{ plane[1] }} ({{ plane[2] }})</option>
+                {% endfor %}
+            </select>
+
+            <label>Select Pilots:</label>
+            <div class="checkbox-group">
+                {% for pilot in pilots %}
+                <div class="checkbox-item">
+                    <input type="checkbox" name="pilot" id="pilot_{{ pilot[0] }}" value="{{ pilot[0] }}">
+                    <label for="pilot_{{ pilot[0] }}">{{ pilot[1] }} {{ pilot[2] }}</label>
+                </div>
+                {% endfor %}
+            </div>
+            <p class="hint">Requirements: 3 pilots for BIG plane, 2 pilots for SMALL plane</p>
+
+            <label>Select Flight Attendants:</label>
+            <div class="checkbox-group checkbox-group-large">
+                {% for attendant in attendants %}
+                <div class="checkbox-item">
+                    <input type="checkbox" name="flight_attendants" id="attendant_{{ attendant[0] }}"
+                        value="{{ attendant[0] }}">
+                    <label for="attendant_{{ attendant[0] }}">{{ attendant[1] }} {{ attendant[2] }}</label>
+                </div>
+                {% endfor %}
+            </div>
+            <p class="hint">Requirements: 6 attendants for BIG plane, 3 attendants for SMALL plane</p>
+
+            <label>Total Number of Seats (must be multiple of 6):</label>
+            <input type="number" name="total_seats" placeholder="e.g., 180" min="6" step="6" required>
+
+            {% if duration > 6 %}
+            <label>Number of Business Class Rows:</label>
+            <input type="number" name="business_rows" placeholder="e.g., 5" min="0" value="0">
+            <p class="hint">Business rows will have 6 seats each at $150. Remaining rows will be Economy at $100.</p>
+            {% endif %}
+
+            <div style="text-align: center;">
+                <button type="submit">✈️ Create Flight</button>
+            </div>
+        </form>
+
+        <div style="text-align: center; margin-top: 20px;">
+            <a href="/admin" style="color: #aaa;">← Cancel and return to Admin Dashboard</a>
+        </div>
+    </div>
+</body>
+
+</html>

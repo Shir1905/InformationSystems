@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Order Lookup - FLYTAU</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+    <style>
+        /* CSS ייעודי לעמוד Order Lookup */
+        .lookup-page {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 80vh;
+        }
+
+
+        /* Boarding Pass Styles */
+
+        /* כרטיס החיפוש */
+        .search-card {
+            background: rgba(255, 255, 255, 0.15);
+            backdrop-filter: blur(15px);
+            padding: 40px;
+            border-radius: 20px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            box-shadow: 0 15px 35px rgba(0, 0, 0, 0.2);
+            width: 100%;
+            max-width: 600px;
+            text-align: center;
+            margin-top: 60px;
+        }
+
+        .search-form {
+            display: flex;
+            gap: 15px;
+            flex-wrap: wrap;
+            margin-top: 25px;
+        }
+
+        .form-group {
+            flex: 1;
+            min-width: 200px;
+            text-align: left;
+        }
+
+        .form-group label {
+            color: white;
+            margin-bottom: 8px;
+            font-size: 0.9em;
+            margin-left: 10px;
+        }
+
+        .form-group input {
+            width: 100%;
+            padding: 15px;
+            border-radius: 30px;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            background: rgba(255, 255, 255, 0.9);
+            font-size: 16px;
+        }
+
+        .search-btn {
+            background: linear-gradient(135deg, #ff8c00 0%, #ff5e00 100%);
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            border-radius: 30px;
+            font-weight: bold;
+            font-size: 16px;
+            cursor: pointer;
+            margin-top: 29px;
+            /* Align with inputs */
+            transition: transform 0.2s;
+        }
+
+        .search-btn:hover {
+            transform: translateY(-2px);
+        }
+
+
+
+        /* --- Boarding Pass Design --- */
+        .boarding-pass-container {
+            width: 100%;
+            max-width: 750px;
+            /* Restored "Real" size */
+            margin: 15px auto;
+            filter: drop-shadow(0 10px 20px rgba(0, 0, 0, 0.3));
+        }
+
+        .boarding-pass {
+            background: white;
+            border-radius: 15px;
+            display: flex;
+            overflow: hidden;
+            color: #333;
+            min-height: 200px;
+            /* Restored height */
+            margin-bottom: 20px;
+        }
+
+        /* Main Left Section */
+        .bp-main {
+            flex: 2.5;
+            padding: 20px 25px;
+            position: relative;
+            border-right: 2px dashed #ccc;
+            display: block;
+            /* Reset to vertical block flow */
+        }
+
+        /* Remove horizontal layout wrappers if HTML is simplified, or keep flex column */
+        /* Since HTML has wrappers, we target internal structure or reset it */
+
+        /* Right Stub Section */
+        .bp-stub {
+            flex: 1;
+            background: linear-gradient(135deg, #1e3c72 0%, #2a5298 100%);
+            color: white;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            position: relative;
+            min-width: auto;
+        }
+
+        /* Cutout Circles */
+        .cutout-top,
+        .cutout-bottom {
+            position: absolute;
+            width: 20px;
+            height: 20px;
+            background: #244685;
+            border-radius: 50%;
+            left: -10px;
+            z-index: 10;
+        }
+
+        .cutout-top {
+            top: -10px;
+        }
+
+        .cutout-bottom {
+            bottom: -10px;
+        }
+
+        /* Typography & Layout */
+        .bp-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 2px solid #f0f0f0;
+            padding-bottom: 10px;
+            margin-bottom: 15px;
+            gap: 0;
+        }
+
+        .brand {
+            font-size: 1.4em;
+            font-weight: 800;
+            letter-spacing: 1.5px;
+            color: #1e3c72;
+        }
+
+        .brand-sub {
+            font-size: 0.7em;
+            color: #888;
+            letter-spacing: 1px;
+            display: block;
+            margin-top: 0;
+        }
+
+        .flight-route {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+            gap: 0;
+        }
+
+        .airport {
+            text-align: center;
+        }
+
+        .code {
+            font-size: 2.2em;
+            font-weight: 800;
+            color: #1e3c72;
+            line-height: 1;
+        }
+
+        .city {
+            font-size: 0.9em;
+            color: #666;
+            margin-top: 3px;
+        }
+
+        .flight-icon {
+            flex: 1;
+            text-align: center;
+            position: relative;
+            margin: 0 25px;
+            width: auto;
+        }
+
+        .flight-line {
+            height: 2px;
+            background: #ddd;
+            width: 100%;
+            position: absolute;
+            top: 50%;
+            z-index: 1;
+        }
+
+        .plane-symbol {
+            background: white;
+            padding: 0 8px;
+            font-size: 1.2em;
+            position: relative;
+            z-index: 2;
+            color: #f39c12;
+        }
+
+        .details-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 15px;
+        }
+
+        .detail-item label {
+            display: block;
+            font-size: 0.65em;
+            color: #999;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-bottom: 3px;
+        }
+
+        .detail-item span {
+            font-size: 1em;
+            font-weight: 700;
+            color: #333;
+        }
+
+        /* Stub Styles */
+        .stub-row {
+            margin-bottom: 15px;
+            display: block;
+        }
+
+        .stub-label {
+            font-size: 0.6em;
+            opacity: 0.7;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .stub-value {
+            font-size: 1.1em;
+            font-weight: 700;
+        }
+
+        .stub-route {
+            font-size: 1.4em;
+            font-weight: 800;
+            text-align: center;
+            margin: 15px 0;
+            border-top: 1px solid rgba(255, 255, 255, 0.2);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.2);
+            padding: 10px 0;
+        }
+
+        /* Cancel Button */
+        .cancel-btn {
+            background: #fff;
+            color: #c0392b;
+            border: none;
+            padding: 8px;
+            width: 100%;
+            border-radius: 6px;
+            font-weight: bold;
+            font-size: 0.9em;
+            cursor: pointer;
+            margin-top: auto;
+            transition: background 0.2s;
+        }
+
+        .cancel-btn:hover {
+            background: #f8d7da;
+        }
+
+        /* Create new global button style */
+        .global-cancel-btn {
+            background: #dc3545;
+            /* Red color */
+            color: white;
+            border: none;
+            padding: 12px 30px;
+            font-size: 1.1em;
+            font-weight: bold;
+            border-radius: 30px;
+            cursor: pointer;
+            box-shadow: 0 4px 15px rgba(220, 53, 69, 0.4);
+            transition: all 0.3s ease;
+        }
+
+        .global-cancel-btn:hover {
+            background: #c82333;
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(220, 53, 69, 0.6);
+        }
+    </style>
+</head>
+
+<body class="homepage-bg">
+
+    <!-- Top Bar: Logo (Left) and Nav (Right) -->
+    <div
+        style="width: 100%; box-sizing: border-box; display: flex; justify-content: space-between; align-items: flex-start; padding: 10px 20px;">
+        <!-- Left: Logo & Welcome -->
+        <div style="display: flex; flex-direction: row; align-items: flex-start;">
+            <a href="/">
+                <img src="{{ url_for('static', filename='logo.png') }}" alt="FLYTAU Logo" class="logo-blend-mode"
+                    style="max-width: 110px; height: auto; cursor: pointer;">
+            </a>
+
+            {% if session.first_name %}
+            <span
+                style="margin-left: 15px; margin-top: 5px; color: #ddd; font-weight: bold; text-shadow: 1px 1px 2px rgba(0,0,0,0.8); font-size: 1.1em;">
+                Welcome, <span style="color: #fff;">{{ session.first_name }}</span>
+            </span>
+            {% else %}
+            <span
+                style="margin-left: 15px; margin-top: 5px; color: #ddd; font-weight: bold; text-shadow: 1px 1px 2px rgba(0,0,0,0.8); font-size: 1.1em;">
+                Welcome Guest
+            </span>
+            {% endif %}
+        </div>
+
+        <!-- Right: Navigation -->
+        <nav class="top-nav" style="position: static; margin-top: 5px;">
+            {% if session.first_name %}
+            {% if session.is_admin %}
+            <a href="/admin" style="color: #ffcc00;">Admin Dashboard</a>
+            <a href="/logout" style="color: #ff9999;">Logout</a>
+            {% else %}
+            <a href="/dashboard">My Profile</a>
+            <a href="/orders?filter=occurred">Flight History</a>
+            <a href="/logout" style="color: #ff9999;">Logout</a>
+            {% endif %}
+            {% else %}
+            <a href="/lookup">Find My Order</a>
+            <a href="/login?role=customer">Login</a>
+            <a href="/register">Register</a>
+            <a href="/login?role=admin" style="color: #ffcc00;">Admin Login</a>
+            {% endif %}
+        </nav>
+    </div>
+
+    <main class="lookup-page" style="width: 100%; padding: 0 20px;">
+
+        <!-- כותרת ראשית -->
+        <div style="text-align: center; margin-bottom: 20px; margin-top: -60px;">
+            <h1 style="color: white; text-shadow: 2px 2px 4px rgba(0,0,0,0.5); font-size: 2.5em; margin: 0;">Order
+                Lookup</h1>
+            <h3 style="color: rgba(255,255,255,0.8); font-weight: normal; margin-top: 5px;">Manage your booking</h3>
+        </div>
+
+        {% if error %}
+        <div
+            style="background: rgba(220, 53, 69, 0.9); color: white; padding: 15px 30px; border-radius: 10px; margin-top: 20px;">
+            ⚠️ {{ error }}
+        </div>
+        {% endif %}
+
+        {% if not order %}
+        <!-- Search Form (Initial State) -->
+        <div class="search-card">
+            <h2 style="color: white; margin-bottom: 20px;">Find Your Flight</h2>
+            <form method="POST" action="/lookup" class="search-form">
+                <div class="form-group">
+                    <label>Order ID</label>
+                    <input type="text" name="order_id" placeholder="e.g. 5001" required>
+                </div>
+                <div class="form-group">
+                    <label>Email Address</label>
+                    <input type="email" name="email" placeholder="your@email.com" value="{{ email if email else '' }}"
+                        required>
+                </div>
+                <button type="submit" class="search-btn">Find Booking</button>
+            </form>
+            <div style="text-align: center; margin-top: 15px;">
+                {% if session.first_name %}
+                <a href="/dashboard"
+                    style="color: rgba(255,255,255,0.8); text-decoration: none; font-size: 0.9em; transition: color 0.3s; margin-right: 15px;">&larr;
+                    Back to My Profile</a>
+                {% endif %}
+                <a href="/"
+                    style="color: rgba(255,255,255,0.8); text-decoration: none; font-size: 0.9em; transition: color 0.3s;">&larr;
+                    Back to Homepage</a>
+            </div>
+        </div>
+        {% endif %}
+
+        {% if order %}
+        <!-- Boarding Pass Result - Loop through each seat -->
+        <div class="boarding-pass-container">
+            {% for seat in order.seats.split(', ') %}
+            <div class="boarding-pass">
+
+                <!-- Left Section (Main) -->
+                <div class="bp-main">
+
+                    <div class="bp-header">
+                        <div>
+                            <div class="brand">FLYTAU</div>
+                            <div class="brand-sub">BOARDING PASS</div>
+                        </div>
+                        <div style="text-align: right;">
+                            <div style="font-size: 0.7em; color: #999;">STATUS</div>
+                            <span
+                                style="color: {% if order.status == 'ACTIVE' %}#2ecc71{% elif order.status == 'OCCURRED' %}#444{% else %}#e74c3c{% endif %}; font-weight: bold; font-size: 1em;">
+                                {{ order.status }}
+                            </span>
+                            {% if order.status in ['CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_SYSTEM'] %}
+                            <div style="color: #2ecc71; font-weight: bold; font-size: 0.7em; margin-top: 3px;">FULLY
+                                REFUNDED</div>
+                            {% endif %}
+                        </div>
+                    </div>
+
+                    <div class="flight-route">
+                        <div class="airport">
+                            <div class="code">{{ order.origin }}</div>
+                            <div class="city">Origin</div>
+                        </div>
+                        <div class="flight-icon">
+                            <div class="flight-line"></div>
+                            <span class="plane-symbol">✈️</span>
+                        </div>
+                        <div class="airport">
+                            <div class="code">{{ order.destination }}</div>
+                            <div class="city">Destination</div>
+                        </div>
+                    </div>
+
+                    <div class="details-grid">
+                        <div class="detail-item">
+                            <label>Flight</label>
+                            <span>{{ order.flight_num }}</span>
+                        </div>
+                        <div class="detail-item">
+                            <label>Date</label>
+                            <span>{{ order.flight_date }}</span>
+                        </div>
+                        <div class="detail-item">
+                            <label>Seat</label>
+                            <!-- Use the individual seat from loop -->
+                            <span>{{ seat }}</span>
+                        </div>
+                        <div class="detail-item">
+                            <label>Class</label>
+                            <span>Economy</span>
+                        </div>
+                    </div>
+
+                </div>
+
+                <div class="bp-stub">
+                    <!-- Cutouts -->
+                    <div class="cutout-top"></div>
+                    <div class="cutout-bottom"></div>
+
+                    <div>
+                        <div class="stub-row">
+                            <div class="stub-label">Passenger</div>
+                            <div class="stub-value" style="font-size: 0.9em;">Guest</div>
+                        </div>
+                        <div class="stub-row">
+                            <div class="stub-label">Order ID</div>
+                            <div class="stub-value">{{ order.order_id }}</div>
+                        </div>
+                        <div class="stub-row">
+                            <div class="stub-label">Booked On</div>
+                            <div class="stub-value" style="font-size: 0.9em;">{{ order.creation_date }}</div>
+                        </div>
+                    </div>
+
+                    <div class="stub-route">
+                        {{ order.origin }} ➝ {{ order.destination }}
+                    </div>
+
+                    <div style="text-align: center;">
+                        <!-- Optional: Show per-ticket price if you had it, or justtotal/seats -->
+                        <div class="stub-label">Total Price</div>
+                        <div class="stub-value" style="font-size: 1.2em;">${{ order.total_price }}</div>
+                    </div>
+                </div>
+
+            </div>
+            {% endfor %}
+
+            <!-- Global Cancel Button (Below all tickets) -->
+            {% if order.can_cancel %}
+            <div style="text-align: center; margin-top: 25px; margin-bottom: 10px;">
+                <form action="/cancel_order/{{ order.order_id }}" method="POST">
+                    <input type="hidden" name="email" value="{{ email }}">
+                    <button type="submit" class="global-cancel-btn">
+                        Cancel Entire Order
+                    </button>
+                </form>
+                <p style="color: rgba(255,255,255,0.7); font-size: 0.8em; margin-top: 5px;">
+                    (This will cancel all tickets in this order)
+                </p>
+            </div>
+            {% endif %}
+        </div>
+
+        <div style="text-align: center; margin-top: 20px;">
+            <a href="/lookup"
+                style="color: white; text-decoration: none; font-weight: bold; opacity: 0.8; margin-right: 20px;">Search
+                Another Order</a>
+            {% if session.first_name %}
+            <a href="/dashboard"
+                style="color: white; text-decoration: none; font-weight: bold; opacity: 0.8; margin-right: 20px;">Back
+                to My Profile</a>
+            {% endif %}
+            <a href="/" style="color: white; text-decoration: none; font-weight: bold; opacity: 0.8;">Back to Home</a>
+        </div>
+        {% endif %}
+
+    </main>
+
+</body>
+
+</html>

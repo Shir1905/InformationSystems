@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Cancel Flight Confirmation - FLYTAU</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+    <style>
+        .confirm-container {
+            max-width: 600px;
+            margin: 60px auto;
+            background: rgba(255, 255, 255, 0.95);
+            padding: 40px;
+            border-radius: 20px;
+            text-align: center;
+            box-shadow: 0 15px 40px rgba(0, 0, 0, 0.3);
+            border: 1px solid rgba(0, 0, 0, 0.1);
+        }
+
+        .flight-info {
+            background: #f0f2f5;
+            padding: 20px;
+            border-radius: 10px;
+            margin: 20px 0;
+            text-align: left;
+        }
+
+        .flight-info p {
+            margin: 10px 0;
+            font-size: 1.1em;
+            color: #333;
+        }
+
+        .alert-box {
+            background: #ffe3e6;
+            color: #c0392b;
+            padding: 15px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            font-weight: bold;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+        }
+
+        .btn-group {
+            display: flex;
+            gap: 20px;
+            justify-content: center;
+            align-items: center;
+            /* Vertical alignment */
+            margin-top: 30px;
+        }
+
+        .btn-cancel-confirm,
+        .btn-back {
+            padding: 0;
+            margin: 0;
+            /* Reset margins */
+            border: none;
+            border-radius: 10px;
+            font-size: 1.1em;
+            font-weight: bold;
+            cursor: pointer;
+            width: 250px;
+            height: 50px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-sizing: border-box;
+            text-decoration: none;
+        }
+
+        .btn-cancel-confirm {
+            background: linear-gradient(135deg, #e74c3c, #c0392b);
+            color: white;
+            box-shadow: 0 4px 15px rgba(231, 76, 60, 0.4);
+            transition: transform 0.2s;
+        }
+
+        .btn-cancel-confirm:hover {
+            transform: scale(1.05);
+        }
+
+        .btn-back {
+            background: #95a5a6;
+            color: white;
+            text-decoration: none;
+            transition: background 0.2s;
+        }
+
+        .btn-back:hover {
+            background: #7f8c8d;
+        }
+    </style>
+</head>
+
+<body class="homepage-bg">
+
+    <!-- Standardized Top Navbar -->
+    <div
+        style="width: 100%; box-sizing: border-box; display: flex; justify-content: space-between; align-items: flex-start; padding: 10px 20px;">
+        <!-- Left: Logo & Welcome -->
+        <div style="display: flex; flex-direction: row; align-items: flex-start;">
+            <a href="/">
+                <img src="{{ url_for('static', filename='logo.png') }}" alt="FLYTAU Logo" class="logo-blend-mode"
+                    style="max-width: 110px; height: auto; cursor: pointer;">
+            </a>
+
+            <span
+                style="margin-left: 15px; margin-top: 5px; color: #ddd; font-weight: bold; text-shadow: 1px 1px 2px rgba(0,0,0,0.8); font-size: 1.1em;">
+                Welcome, <span style="color: #fff;">{{ session.first_name }}</span>
+            </span>
+        </div>
+
+        <!-- Right: Navigation -->
+        <nav class="top-nav" style="position: static; margin-top: 5px;">
+            <a href="/admin" style="color: #ffcc00;">Admin Dashboard</a>
+            <a href="/logout" style="color: #ff9999;">Logout</a>
+        </nav>
+    </div>
+
+    <div class="confirm-container" style="margin-top: 40px;">
+        <h1 style="color: #c0392b; margin-bottom: 10px;">⚠️ Cancel Flight {{ flight.flight_num }}</h1>
+        <h3 style="color: #7f8c8d; font-weight: normal; margin-top: 0;">Are you sure you want to proceed?</h3>
+
+        <div class="flight-info">
+            <p><strong>Route:</strong> {{ flight.origin }} ➝ {{ flight.destination }}</p>
+            <p><strong>Date:</strong> {{ flight.date }}</p>
+            <p><strong>Time:</strong> {{ flight.time }}</p>
+            <p><strong>Status:</strong> {{ flight.status }}</p>
+            <p><strong>Active Bookings:</strong> {{ flight.booked_seats }} passengers</p>
+        </div>
+
+        <div class="alert-box">
+            <span>This action cannot be undone.</span>
+        </div>
+
+        <form action="/admin/confirm_cancel_flight/{{ flight.flight_num }}" method="POST">
+            <div class="btn-group">
+                <button type="submit" class="btn-cancel-confirm">Yes, Cancel Flight</button>
+                <a href="/manager" class="btn-back">No, Go Back</a>
+            </div>
+        </form>
+    </div>
+
+</body>
+
+</html>

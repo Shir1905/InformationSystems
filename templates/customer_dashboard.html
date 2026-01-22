@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard - FLYTAU</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+    <style>
+        /* Password Toggle Hack */
+        .toggle-checkbox:checked+label .password-masked {
+            display: none;
+        }
+
+        .toggle-checkbox:checked+label .password-real {
+            display: block !important;
+        }
+
+        body {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: flex-start;
+            padding-top: 20px;
+            min-height: 100vh;
+        }
+
+        .dashboard-container {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(20px);
+            padding: 40px;
+            border-radius: 30px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            box-shadow: 0 15px 35px rgba(0, 0, 0, 0.3);
+            width: 90%;
+            max-width: 1000px;
+            text-align: center;
+        }
+
+        .dashboard-header {
+            margin-bottom: 40px;
+            color: white;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.3);
+        }
+
+        .dashboard-header h2 {
+            font-size: 2.5em;
+            margin-bottom: 10px;
+        }
+
+        .dashboard-header p {
+            font-size: 1.2em;
+            color: rgba(255, 255, 255, 0.8);
+        }
+
+        .actions-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 30px;
+            margin-bottom: 40px;
+        }
+
+        .action-card {
+            background: rgba(255, 255, 255, 0.15);
+            padding: 30px;
+            border-radius: 20px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            transition: transform 0.3s, background 0.3s;
+            cursor: pointer;
+            text-decoration: none;
+            color: white;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 220px;
+        }
+
+        .action-card:hover {
+            transform: translateY(-10px);
+            background: rgba(255, 255, 255, 0.25);
+            box-shadow: 0 10px 20px rgba(0, 0, 0, 0.2);
+        }
+
+        .action-card h3 {
+            font-size: 1.5em;
+            margin-bottom: 15px;
+            color: #ffcc00;
+        }
+
+        .action-card p {
+            font-size: 1em;
+            color: #ddd;
+        }
+
+        .icon {
+            font-size: 3em;
+            margin-bottom: 15px;
+        }
+
+        .profile-section {
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 20px;
+            padding: 30px;
+            margin-top: 30px;
+            text-align: left;
+            color: #333;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+        }
+
+        .profile-section h2 {
+            text-align: center;
+            color: #1e3c72;
+            margin-bottom: 25px;
+        }
+
+        .profile-detail {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+            border-bottom: 1px solid #ddd;
+            padding-bottom: 10px;
+        }
+
+        .profile-label {
+            font-weight: bold;
+            color: #1e3c72;
+        }
+
+        .profile-value {
+            color: #555;
+            font-size: 1.1em;
+            font-weight: 500;
+        }
+
+        /* --- CSS-Only Modal Styles --- */
+        .css-modal {
+            display: none;
+            /* Hidden by default */
+            position: fixed;
+            z-index: 1000;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            overflow: auto;
+            background-color: rgba(0, 0, 0, 0.5);
+            backdrop-filter: blur(5px);
+            align-items: center;
+            justify-content: center;
+        }
+
+        /* Show modal when targeted */
+        .css-modal:target {
+            display: flex;
+        }
+
+        .css-modal-content {
+            background: linear-gradient(135deg, #ffffff 0%, #f1f2f6 100%);
+            padding: 30px;
+            border-radius: 20px;
+            width: 90%;
+            max-width: 500px;
+            box-shadow: 0 25px 50px rgba(0, 0, 0, 0.3);
+            position: relative;
+            text-align: left;
+            animation: slideDown 0.3s ease-out;
+            z-index: 1001;
+            /* Above overlay */
+        }
+
+        .css-close-btn {
+            color: #aaa;
+            float: right;
+            font-size: 28px;
+            font-weight: bold;
+            text-decoration: none;
+            transition: color 0.3s;
+            line-height: 20px;
+        }
+
+        .css-close-btn:hover {
+            color: #000;
+        }
+
+        /* Overlay to close when clicking outside */
+        .css-modal-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1000;
+        }
+
+        @keyframes slideDown {
+            from {
+                transform: translateY(-50px);
+                opacity: 0;
+            }
+
+            to {
+                transform: translateY(0);
+                opacity: 1;
+            }
+        }
+
+        .dashboard-header {
+            margin-bottom: 40px;
+            color: white;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.3);
+        }
+
+        .dashboard-header h2 {
+            font-size: 2.5em;
+            margin-bottom: 10px;
+        }
+
+        .dashboard-header p {
+            font-size: 1.2em;
+            color: rgba(255, 255, 255, 0.8);
+        }
+
+        .actions-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 30px;
+            margin-bottom: 40px;
+        }
+
+        .action-card {
+            background: rgba(255, 255, 255, 0.15);
+            padding: 30px;
+            border-radius: 20px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            transition: transform 0.3s, background 0.3s;
+            cursor: pointer;
+            text-decoration: none;
+            color: white;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 220px;
+            position: relative;
+            z-index: 10;
+        }
+
+        .action-card:hover {
+            transform: translateY(-10px);
+            background: rgba(255, 255, 255, 0.25);
+            box-shadow: 0 10px 20px rgba(0, 0, 0, 0.2);
+        }
+
+        .action-card h3 {
+            font-size: 1.5em;
+            margin-bottom: 15px;
+            color: #ffcc00;
+        }
+
+        .action-card p {
+            font-size: 1em;
+            color: #ddd;
+        }
+
+        .icon {
+            font-size: 3em;
+            margin-bottom: 15px;
+        }
+
+        .profile-section {
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 20px;
+            padding: 30px;
+            margin-top: 30px;
+            text-align: left;
+            color: #333;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+        }
+
+        .profile-section h2 {
+            text-align: center;
+            color: #1e3c72;
+            margin-bottom: 25px;
+        }
+
+        .profile-detail {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+            border-bottom: 1px solid #ddd;
+            padding-bottom: 10px;
+        }
+
+        .profile-label {
+            font-weight: bold;
+            color: #1e3c72;
+        }
+
+        .profile-value {
+            color: #555;
+            font-size: 1.1em;
+            font-weight: 500;
+        }
+
+        /* --- CSS-Only Modal Styles --- */
+        .css-modal {
+            display: none;
+            /* Hidden by default */
+            position: fixed;
+            z-index: 1000;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            overflow: auto;
+            background-color: rgba(0, 0, 0, 0.5);
+            backdrop-filter: blur(5px);
+            align-items: center;
+            justify-content: center;
+        }
+
+        /* Show modal when targeted */
+        .css-modal:target {
+            display: flex;
+        }
+
+        .css-modal-content {
+            background: linear-gradient(135deg, #ffffff 0%, #f1f2f6 100%);
+            padding: 30px;
+            border-radius: 20px;
+            width: 90%;
+            max-width: 500px;
+            box-shadow: 0 25px 50px rgba(0, 0, 0, 0.3);
+            position: relative;
+            text-align: left;
+            animation: slideDown 0.3s ease-out;
+            z-index: 1001;
+            /* Above overlay */
+        }
+
+        .css-close-btn {
+            color: #aaa;
+            float: right;
+            font-size: 28px;
+            font-weight: bold;
+            text-decoration: none;
+            transition: color 0.3s;
+            line-height: 20px;
+        }
+
+        .css-close-btn:hover {
+            color: #000;
+        }
+
+        /* Overlay to close when clicking outside */
+        .css-modal-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1000;
+        }
+
+        @keyframes slideDown {
+            from {
+                transform: translateY(-50px);
+                opacity: 0;
+            }
+
+            to {
+                transform: translateY(0);
+                opacity: 1;
+            }
+        }
+    </style>
+</head>
+
+<body class="homepage-bg">
+
+    <!-- Top Bar: Logo (Left) and Nav (Right) -->
+    <div
+        style="width: 100%; box-sizing: border-box; display: flex; justify-content: space-between; align-items: flex-start; padding: 10px 20px;">
+        <!-- Left: Logo & Welcome -->
+        <div style="display: flex; flex-direction: row; align-items: flex-start;">
+            <a href="/">
+                <img src="{{ url_for('static', filename='logo.png') }}" alt="FLYTAU Logo" class="logo-blend-mode"
+                    style="max-width: 110px; height: auto; cursor: pointer;">
+            </a>
+
+            {% if session.first_name %}
+            <span
+                style="margin-left: 15px; margin-top: 5px; color: #ddd; font-weight: bold; text-shadow: 1px 1px 2px rgba(0,0,0,0.8); font-size: 1.1em;">
+                Welcome, <span style="color: #fff;">{{ session.first_name }}</span>
+            </span>
+            {% else %}
+            <span
+                style="margin-left: 15px; margin-top: 5px; color: #ddd; font-weight: bold; text-shadow: 1px 1px 2px rgba(0,0,0,0.8); font-size: 1.1em;">
+                Welcome Guest
+            </span>
+            {% endif %}
+        </div>
+
+        <!-- Right: Navigation -->
+        <nav class="top-nav" style="position: static; margin-top: 5px;">
+            {% if session.first_name %}
+            {% if session.is_admin %}
+            <a href="/admin" style="color: #ffcc00;">Admin Dashboard</a>
+            <a href="/logout" style="color: #ff9999;">Logout</a>
+            {% else %}
+            <a href="/dashboard">My Profile</a>
+            <a href="/orders?filter=occurred">Flight History</a>
+            <a href="/logout" style="color: #ff9999;">Logout</a>
+            {% endif %}
+            {% else %}
+            <a href="/lookup">Find My Order</a>
+            <a href="/login?role=customer">Login</a>
+            <a href="/register">Register</a>
+            <a href="/login?role=admin" style="color: #ffcc00;">Admin Login</a>
+            {% endif %}
+        </nav>
+    </div>
+
+    <div class="dashboard-container" style="margin-top: 20px;">
+        <header class="dashboard-header">
+            <!-- Logo removed from header as it is now in top bar -->
+            <h2>Welcome, {{ session.first_name }}! 👋</h2>
+
+            <div style="margin: 15px 0;">
+                <span style="font-size: 1.2em; color: #e0e0e0;">Your Token Balance:</span>
+                <span
+                    style="font-size: 1.4em; font-weight: bold; color: #2ecc71; text-shadow: 1px 1px 2px rgba(0,0,0,0.5);">${{
+                    "%.2f"|format(tokens) }}</span>
+            </div>
+
+            <p>What would you like to do today?</p>
+        </header>
+
+        <div class="actions-grid">
+            <!-- Find Order Card -->
+            <a href="/lookup" class="action-card">
+                <div class="icon">🔍</div>
+                <h3>Find Order</h3>
+                <p>Lookup specific booking</p>
+            </a>
+
+            <a href="/orders" class="action-card">
+                <div class="icon">🎫</div>
+                <h3>My Orders</h3>
+                <p>View your upcoming and past flights</p>
+            </a>
+
+            <!-- My Profile Card (Triggers CSS Modal) -->
+            <a href="#profileModal" class="action-card">
+                <div class="icon">👤</div>
+                <h3>My Profile</h3>
+                <p>View your personal details</p>
+            </a>
+        </div>
+
+        <!-- CSS-Only Profile Modal -->
+        <div id="profileModal" class="css-modal">
+            <div class="css-modal-content">
+                <a href="#" class="css-close-btn">&times;</a>
+                <h2 style="text-align: center; color: #1e3c72; margin-bottom: 25px;">My Profile 👤</h2>
+
+                {% if profile %}
+                <div class="profile-detail">
+                    <span class="profile-label">Name</span>
+                    <span class="profile-value">{{ profile.first_name }} {{ profile.last_name }}</span>
+                </div>
+                <div class="profile-detail">
+                    <span class="profile-label">Email</span>
+                    <span class="profile-value">{{ profile.email }}</span>
+                </div>
+                <div class="profile-detail">
+                    <span class="profile-label">Password</span>
+                    <div style="display: flex; align-items: center;">
+                        <input type="checkbox" id="pass-toggle" style="display: none;" class="toggle-checkbox">
+                        <label for="pass-toggle" style="cursor: pointer; display: flex; align-items: center;">
+                            <span class="profile-value password-masked">********</span>
+                            <span class="profile-value password-real" style="display: none;">{{ profile.password
+                                }}</span>
+                            <div style="margin-left: 10px; color: #1e3c72; padding: 5px;">
+                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                                    <circle cx="12" cy="12" r="3"></circle>
+                                </svg>
+                            </div>
+                        </label>
+                    </div>
+                </div>
+                <div class="profile-detail">
+                    <span class="profile-label">Phone</span>
+                    <span class="profile-value">{{ profile.phone }}</span>
+                </div>
+                <div class="profile-detail">
+                    <span class="profile-label">Passport Number</span>
+                    <span class="profile-value">{{ profile.passport }}</span>
+                </div>
+                <div class="profile-detail">
+                    <span class="profile-label">Birth Date</span>
+                    <span class="profile-value">{{ profile.birth_date }}</span>
+                </div>
+                <div class="profile-detail">
+                    <span class="profile-label">Joined On</span>
+                    <span class="profile-value">{{ profile.registration_date }}</span>
+                </div>
+                <div class="profile-detail" style="border-bottom: none;">
+                    <span class="profile-label">💰 Tokens</span>
+                    <span class="profile-value" style="color: #27ae60; font-weight: bold; font-size: 1.2em;">${{
+                        "%.2f"|format(profile.tokens) }}</span>
+                </div>
+            </div>
+            {% else %}
+            <p style="text-align: center; color: red;">Could not load profile details. Please try logging in again.
+            </p>
+            {% endif %}
+            <!-- Click outside to close -->
+            <a href="#" class="css-modal-overlay"></a>
+        </div>
+
+        <div style="margin-top: 30px; text-align: center;">
+            <a href="/" style="color: rgba(255,255,255,0.8); text-decoration: none; margin-right: 20px;">Back to
+                Home</a>
+            <a href="/logout" style="color: #ff9999; text-decoration: underline;">Logout</a>
+        </div>
+    </div>
+
+
+</body>
+
+</html>

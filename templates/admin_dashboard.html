@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Dashboard - FLYTAU</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+    <style>
+        body {
+            justify-content: flex-start;
+            align-items: center;
+            /* padding-top removed to match standard layout */
+        }
+
+
+        .dashboard-container {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(20px);
+            padding: 40px;
+            border-radius: 30px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            box-shadow: 0 15px 35px rgba(0, 0, 0, 0.3);
+            width: 90%;
+            max-width: 1000px;
+            text-align: center;
+        }
+
+        .dashboard-header {
+            margin-bottom: 40px;
+            color: white;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.3);
+        }
+
+        .dashboard-header h2 {
+            font-size: 2.5em;
+            margin-bottom: 10px;
+        }
+
+        .dashboard-header p {
+            font-size: 1.2em;
+            color: rgba(255, 255, 255, 0.8);
+        }
+
+        .actions-grid {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 30px;
+            margin-bottom: 40px;
+        }
+
+        .action-card {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(15px);
+            padding: 40px 30px;
+            border-radius: 20px;
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            cursor: pointer;
+            text-decoration: none;
+            color: white;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 240px;
+            width: 260px;
+            /* Fixed width for consistent grid */
+            position: relative;
+            overflow: hidden;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
+        }
+
+        .action-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(135deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0) 100%);
+            opacity: 0;
+            transition: opacity 0.4s;
+        }
+
+        .action-card:hover {
+            transform: translateY(-12px);
+            background: rgba(255, 255, 255, 0.2);
+            border-color: rgba(255, 255, 255, 0.3);
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.2), 0 0 20px rgba(255, 204, 0, 0.1);
+        }
+
+        .action-card:hover::before {
+            opacity: 1;
+        }
+
+        .action-card h3 {
+            font-size: 1.5em;
+            /* Adjusted size */
+            margin-bottom: 12px;
+            color: #fff;
+            font-weight: 700;
+            letter-spacing: 0.5px;
+            text-align: center;
+            z-index: 1;
+            transition: color 0.3s;
+        }
+
+        .action-card:hover h3 {
+            color: #ffcc00;
+        }
+
+        .action-card p {
+            font-size: 1em;
+            color: rgba(255, 255, 255, 0.7);
+            line-height: 1.4;
+            font-weight: 400;
+            text-align: center;
+            z-index: 1;
+            transition: color 0.3s;
+        }
+
+        .action-card:hover p {
+            color: white;
+        }
+
+        .admin-nav {
+            margin-top: 20px;
+        }
+
+        .admin-nav a {
+            color: white;
+            text-decoration: none;
+            font-weight: bold;
+            font-size: 1.1em;
+            padding: 10px 20px;
+            border-radius: 20px;
+            transition: background 0.2s;
+        }
+
+        .admin-nav a:hover {
+            background: rgba(255, 255, 255, 0.1);
+        }
+    </style>
+</head>
+
+<body class="homepage-bg">
+
+    <!-- Standardized Top Navbar -->
+    <div
+        style="width: 100%; box-sizing: border-box; display: flex; justify-content: space-between; align-items: flex-start; padding: 10px 20px;">
+        <!-- Left: Logo & Welcome -->
+        <div style="display: flex; flex-direction: row; align-items: flex-start;">
+            <a href="/">
+                <img src="{{ url_for('static', filename='logo.png') }}" alt="FLYTAU Logo" class="logo-blend-mode"
+                    style="max-width: 110px; height: auto; cursor: pointer;">
+            </a>
+
+            <span
+                style="margin-left: 15px; margin-top: 5px; color: #ddd; font-weight: bold; text-shadow: 1px 1px 2px rgba(0,0,0,0.8); font-size: 1.1em;">
+                Welcome, <span style="color: #fff;">{{ session.first_name }}</span>
+            </span>
+        </div>
+
+        <!-- Right: Navigation -->
+        <nav class="top-nav" style="position: static; margin-top: 5px;">
+            <a href="/admin" style="color: #ffcc00;">Admin Dashboard</a>
+            <a href="/logout" style="color: #ff9999;">Logout</a>
+        </nav>
+    </div>
+
+    <div class="dashboard-container" style="margin-top: 20px;">
+        <header class="dashboard-header">
+            <h2>Admin Dashboard</h2>
+            <p>Welcome back, {{ session.first_name }}</p>
+            {% if message %}
+            <div
+                style="background: rgba(0, 255, 0, 0.2); border: 1px solid #00ff00; padding: 15px; border-radius: 10px; margin-top: 20px;">
+                <p style="color: #00ff00; font-weight: bold; margin: 0;">✅ {{ message }}</p>
+            </div>
+            {% endif %}
+        </header>
+
+        <div class="actions-grid">
+            <a href="/create_flight" class="action-card">
+                <h3>✈️ Add Flight</h3>
+                <p>Create new flight schedules</p>
+            </a>
+
+            <a href="/create_plane" class="action-card">
+                <h3>🛩️ Add Plane</h3>
+                <p>Add new planes to fleet</p>
+            </a>
+
+            <a href="/manager" class="action-card">
+                <h3>📋 Manage Flights</h3>
+                <p>View all flights and cancellations</p>
+            </a>
+
+            <a href="/admin/profits" class="action-card">
+                <h3>💰 Company Profits</h3>
+                <p>View total company revenue</p>
+            </a>
+
+            <a href="/add_crew" class="action-card">
+                <h3>👨‍✈️ Add Crew</h3>
+                <p>Hire Pilots & Attendants</p>
+            </a>
+
+            <a href="/create_admin" class="action-card">
+                <h3>👤 Add Admin</h3>
+                <p>Create new administrator</p>
+            </a>
+        </div>
+    </div>
+
+</body>
+
+</html>
