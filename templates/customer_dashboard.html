@@ -494,9 +494,45 @@
                         </label>
                     </div>
                 </div>
-                <div class="profile-detail">
+                <div class="profile-detail" style="flex-wrap: wrap;">
                     <span class="profile-label">Phone</span>
-                    <span class="profile-value">{{ profile.phone }}</span>
+                    <div
+                        style="display: flex; align-items: center; gap: 10px; flex-grow: 1; justify-content: flex-end;">
+                        <span class="profile-value">
+                            {% if profile.phones_list %}
+                            {{ profile.phones_list[0] }}
+                            {% else %}
+                            {{ profile.phone }}
+                            {% endif %}
+                        </span>
+                        {% if profile.phones_list and profile.phones_list|length > 1 %}
+                        <details style="position: relative;">
+                            <summary
+                                style="background: #1e3c72; color: white; padding: 5px 12px; border-radius: 15px; font-size: 0.8em; border: none; cursor: pointer; font-weight: bold; list-style: none; user-select: none; outline: none;">
+                                View All ({{ profile.phones_list|length }})
+                            </summary>
+                            <div
+                                style="position: absolute; right: 0; top: 100%; background: #fff; border: 1px solid #ddd; border-radius: 10px; padding: 10px; z-index: 100; min-width: 150px; box-shadow: 0 5px 15px rgba(0,0,0,0.2); margin-top: 5px;">
+                                <ul style="list-style: none; padding: 0; margin: 0; text-align: right;">
+                                    {% for phone in profile.phones_list %}
+                                    <li
+                                        style="padding: 5px 0; border-bottom: 1px solid #eee; color: #555; font-size: 1.1em;">
+                                        {{ phone }}</li>
+                                    {% endfor %}
+                                </ul>
+                            </div>
+                        </details>
+                        <style>
+                            details>summary::marker {
+                                display: none;
+                            }
+
+                            details>summary::-webkit-details-marker {
+                                display: none;
+                            }
+                        </style>
+                        {% endif %}
+                    </div>
                 </div>
                 <div class="profile-detail">
                     <span class="profile-label">Passport Number</span>
@@ -526,7 +562,7 @@
 
         <div style="margin-top: 30px; text-align: center;">
             <a href="/" style="color: rgba(255,255,255,0.8); text-decoration: none; margin-right: 20px;">Back to
-                Home</a>
+                Search Flights</a>
             <a href="/logout" style="color: #ff9999; text-decoration: underline;">Logout</a>
         </div>
     </div>

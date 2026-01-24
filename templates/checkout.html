@@ -127,7 +127,8 @@
                     {% set tokens_deducted = total_price if user_tokens >= total_price else user_tokens %}
                     {% set final_pay = total_price - tokens_deducted %}
                     <tr style="background: #fff3e0;">
-                        <td style="padding: 12px; font-size: 1.1em; color: #e67e22;"><strong>Less Tokens:</strong></td>
+                        <td style="padding: 12px; font-size: 1.1em; color: #e67e22;"><strong>Remaining Tokens:</strong>
+                        </td>
                         <td style="padding: 12px; font-size: 1.2em; font-weight: bold; color: #e67e22;">-${{
                             "%.2f"|format(tokens_deducted) }}</td>
                     </tr>
@@ -140,6 +141,13 @@
                 </table>
             </div>
 
+            {% if error %}
+            <div
+                style="background: rgba(255,0,0,0.1); border: 1px solid rgba(255,0,0,0.3); color: #dc3545; padding: 15px; border-radius: 10px; margin-bottom: 25px; text-align: center; font-weight: bold;">
+                {{ error }}
+            </div>
+            {% endif %}
+
             <form method="POST" action="/checkout">
                 <input type="hidden" name="flight_num" value="{{ flight_num }}">
                 {% for seat in selected_seats %}
@@ -150,7 +158,8 @@
                 <div class="form-grid">
                     <div>
                         <label>First Name</label>
-                        <input type="text" name="first_name" value="{{ default_first_name }}" required>
+                        <input type="text" name="first_name" placeholder="First Name" value="{{ default_first_name }}"
+                            required>
                     </div>
                     <div>
                         <label>Last Name</label>
@@ -159,7 +168,7 @@
                     </div>
                     <div>
                         <label>Email</label>
-                        <input type="email" name="email" value="{{ default_email }}" required>
+                        <input type="email" name="email" placeholder="Email" value="{{ default_email }}" required>
                     </div>
                     <div>
                         {% if session.customer_email %}

@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Admin Reports - FLYTAU</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Outfit', sans-serif;
+            margin: 0;
+            padding: 0;
+            /* Match site background - handled by homepage-bg class */
+            min-height: 100vh;
+            color: #ecf0f1;
+        }
+
+        .reports-container {
+            max-width: 95%;
+            /* Much wider layout */
+            margin: 40px auto;
+            padding: 40px;
+            /* Premium Dark Glass Effect */
+            background: rgba(0, 0, 0, 0.3);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 30px;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.4);
+        }
+
+        .header-section {
+            text-align: center;
+            margin-bottom: 50px;
+            position: relative;
+        }
+
+        .header-section h1 {
+            color: white;
+            font-size: 3em;
+            margin: 0;
+            text-shadow: 0 4px 15px rgba(0, 0, 0, 0.5);
+            letter-spacing: -1px;
+        }
+
+        .header-section p {
+            color: rgba(255, 255, 255, 0.6);
+            font-size: 1.1em;
+            margin-top: 10px;
+            font-weight: 300;
+        }
+
+        /* Metrics Grid */
+        .metrics-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+            gap: 25px;
+            margin-bottom: 50px;
+        }
+
+        .metric-card {
+            background: rgba(255, 255, 255, 0.9);
+            border: 1px solid rgba(0, 0, 0, 0.05);
+            /* Lighter border */
+            padding: 30px 20px;
+            border-radius: 20px;
+            text-align: center;
+            transition: all 0.4s ease;
+            position: relative;
+            overflow: hidden;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+            /* Subtle shadow for white card */
+        }
+
+        .metric-card:hover {
+            transform: translateY(-5px);
+            background: rgba(255, 255, 255, 1);
+            border-color: rgba(0, 0, 0, 0.1);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+        }
+
+        .metric-icon {
+            font-size: 1.5em;
+            margin-bottom: 10px;
+            opacity: 1;
+            /* Full opacity for icons on light bg */
+        }
+
+        .metric-value {
+            font-size: 2.8em;
+            font-weight: 700;
+            margin: 5px 0;
+            /* Dark gradient for default text */
+            background: linear-gradient(45deg, #2c3e50, #34495e);
+            -webkit-background-clip: text;
+            background-clip: text;
+            -webkit-text-fill-color: transparent;
+            text-shadow: none;
+            /* Remove shadow to ensure crisp text on white */
+        }
+
+        /* Specific colors for metrics - Darker for light background */
+        .metric-card.revenue .metric-value {
+            background: linear-gradient(45deg, #27ae60, #2ecc71);
+            /* Green */
+            -webkit-background-clip: text;
+            background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .metric-card.hours .metric-value {
+            background: linear-gradient(45deg, #d35400, #e67e22);
+            /* Orange/Darker Yellow */
+            -webkit-background-clip: text;
+            background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .metric-label {
+            font-size: 0.85em;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            color: #7f8c8d;
+            /* Dark grey for label */
+            font-weight: 600;
+        }
+
+        /* Content Grid (Charts & Tables) */
+        .content-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(500px, 1fr));
+            gap: 30px;
+        }
+
+        .report-section {
+            background: rgba(0, 0, 0, 0.2);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            border-radius: 25px;
+            padding: 30px;
+            box-shadow: inset 0 0 30px rgba(0, 0, 0, 0.1);
+        }
+
+        .section-title {
+            font-size: 1.3em;
+            font-weight: 600;
+            color: white;
+            margin-bottom: 25px;
+            padding-bottom: 15px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        /* Dark Table Styles */
+        .data-table {
+            width: 100%;
+            border-collapse: separate;
+            border-spacing: 0 8px;
+            /* Spacing between rows */
+        }
+
+        .data-table th {
+            text-align: left;
+            padding: 0 15px 10px 15px;
+            color: #bdc3c7;
+            /* Lighter grey for headers on dark bg? Wait, headers are outside the white cells? No, headers are usually above. */
+            /* Let's check html structure. Usually th are in thead. If table has no bg, th are on glass. */
+            font-size: 0.8em;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            font-weight: 500;
+        }
+
+
+        .data-table td {
+            background: rgba(255, 255, 255, 0.9);
+            padding: 15px;
+            color: #2c3e50;
+            font-size: 0.95em;
+            border-top: 1px solid rgba(0, 0, 0, 0.05);
+            border-bottom: 1px solid rgba(0, 0, 0, 0.05);
+            transition: all 0.2s;
+            font-weight: 500;
+        }
+
+        .data-table tr td:first-child {
+            border-top-left-radius: 10px;
+            border-bottom-left-radius: 10px;
+            border-left: 1px solid rgba(255, 255, 255, 0.05);
+        }
+
+        .data-table tr td:last-child {
+            border-top-right-radius: 10px;
+            border-bottom-right-radius: 10px;
+            border-right: 1px solid rgba(255, 255, 255, 0.05);
+        }
+
+        .data-table tr:hover td {
+            background: rgba(255, 255, 255, 1);
+            transform: scale(1.01);
+            color: #2c3e50;
+        }
+
+        .rank-badge {
+            background: #2c3e50;
+            /* Dark background */
+            width: 28px;
+            height: 28px;
+            border-radius: 8px;
+            display: inline-flex;
+            justify-content: center;
+            align-items: center;
+            font-weight: 700;
+            color: #ffffff;
+            /* White text */
+            font-size: 0.85em;
+        }
+
+        /* Chart */
+        .chart-container {
+            display: flex;
+            align-items: flex-end;
+            gap: 12px;
+            height: 220px;
+            padding-top: 20px;
+            padding-bottom: 10px;
+        }
+
+        .bar-group {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            height: 100%;
+            justify-content: flex-end;
+            position: relative;
+        }
+
+        .bar {
+            width: 100%;
+            /* Gradient Bar */
+            background: linear-gradient(180deg, #3498db 0%, rgba(52, 152, 219, 0.3) 100%);
+            border-radius: 6px 6px 0 0;
+            transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+            min-height: 4px;
+            position: relative;
+            box-shadow: 0 0 10px rgba(52, 152, 219, 0.2);
+        }
+
+        .bar:hover {
+            background: linear-gradient(180deg, #5dade2 0%, rgba(93, 173, 226, 0.5) 100%);
+            box-shadow: 0 0 20px rgba(52, 152, 219, 0.4);
+            cursor: pointer;
+        }
+
+        .bar:hover::after {
+            content: attr(data-value);
+            position: absolute;
+            top: -35px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #2c3e50;
+            color: #fff;
+            padding: 6px 12px;
+            border-radius: 8px;
+            font-size: 0.85em;
+            font-weight: bold;
+            white-space: nowrap;
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            z-index: 10;
+        }
+
+        .bar-label {
+            margin-top: 12px;
+            font-size: 0.7em;
+            color: rgba(255, 255, 255, 0.5);
+            font-weight: 500;
+            transform: rotate(-45deg);
+            transform-origin: center;
+            white-space: nowrap;
+        }
+
+        .role-badge {
+            padding: 4px 10px;
+            border-radius: 30px;
+            font-size: 0.75em;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .pilot-role {
+            background: rgba(230, 126, 34, 0.2);
+            color: #e67e22;
+            border: 1px solid rgba(230, 126, 34, 0.3);
+        }
+
+        .attendant-role {
+            background: rgba(52, 152, 219, 0.2);
+            color: #3498db;
+            border: 1px solid rgba(52, 152, 219, 0.3);
+        }
+
+        .nav-back {
+            display: inline-block;
+            margin-top: 40px;
+            color: rgba(255, 255, 255, 0.6);
+            text-decoration: none;
+            font-weight: 600;
+            transition: all 0.3s;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            padding: 10px 25px;
+            border-radius: 30px;
+        }
+
+        .nav-back:hover {
+            color: white;
+            background: rgba(255, 255, 255, 0.1);
+            border-color: rgba(255, 255, 255, 0.3);
+        }
+    </style>
+</head>
+
+<body class="homepage-bg">
+
+    <!-- Standardized Top Navbar -->
+    <div
+        style="width: 100%; box-sizing: border-box; display: flex; justify-content: space-between; align-items: flex-start; padding: 10px 20px;">
+        <!-- Left: Logo & Welcome -->
+        <div style="display: flex; flex-direction: row; align-items: flex-start;">
+            <a href="/">
+                <img src="{{ url_for('static', filename='logo.png') }}" alt="FLYTAU Logo" class="logo-blend-mode"
+                    style="max-width: 110px; height: auto; cursor: pointer;">
+            </a>
+
+            <span
+                style="margin-left: 15px; margin-top: 5px; color: #ddd; font-weight: bold; text-shadow: 1px 1px 2px rgba(0,0,0,0.8); font-size: 1.1em;">
+                Welcome, <span style="color: #fff;">{{ admin_name if admin_name else 'Admin' }}</span>
+            </span>
+        </div>
+
+        <!-- Right: Navigation -->
+        <nav class="top-nav" style="position: static; margin-top: 5px;">
+            <a href="/admin" style="color: #ffcc00;">Admin Dashboard</a>
+            <a href="/logout" style="color: #ff9999;">Logout</a>
+        </nav>
+    </div>
+
+    <div class="reports-container">
+        <div class="header-section">
+            <h1>Analytics Overview</h1>
+            <p>Real-time performance metrics and insights</p>
+        </div>
+
+        <!-- KPI Cards -->
+        <div class="metrics-grid">
+            <div class="metric-card revenue">
+                <div class="metric-icon">💰</div>
+                <div class="metric-value">${{ "{:,.0f}".format(metrics.total_revenue) }}</div>
+                <div class="metric-label">Total Revenue</div>
+            </div>
+            <div class="metric-card hours">
+                <div class="metric-icon">⏱️</div>
+                <div class="metric-value">{{ "{:,.0f}".format(metrics.total_hours) }}</div>
+                <div class="metric-label">Flight Hours</div>
+            </div>
+            <div class="metric-card">
+                <div class="metric-icon">🛫</div>
+                <div class="metric-value">{{ metrics.total_flights }}</div>
+                <div class="metric-label">Active Flights</div>
+            </div>
+            <div class="metric-card">
+                <div class="metric-icon">👥</div>
+                <div class="metric-value">{{ metrics.total_customers }}</div>
+                <div class="metric-label">Registered Users</div>
+            </div>
+            <!-- New Flight Stats -->
+            <div class="metric-card">
+                <div class="metric-icon">✅</div>
+                <div class="metric-value">{{ flight_stats.completed_flights }}</div>
+                <div class="metric-label">Completed Flights</div>
+            </div>
+            <div class="metric-card">
+                <div class="metric-icon">❌</div>
+                <div class="metric-value">{{ flight_stats.cancellation_rate }}%</div>
+                <div class="metric-label">Cancellation Rate</div>
+            </div>
+            <div class="metric-card">
+                <div class="metric-icon">💺</div>
+                <div class="metric-value">{{ flight_stats.avg_occupancy }}%</div>
+                <div class="metric-label">Avg Occupancy</div>
+            </div>
+            <div class="metric-card">
+                <div class="metric-icon">📅</div>
+                <div class="metric-value">{{ busiest_day.day }}</div>
+                <div class="metric-label">Busiest Day</div>
+            </div>
+        </div>
+
+        <div class="content-grid">
+
+            <!-- Revenue Chart -->
+            <div class="report-section">
+                <div class="section-title">
+                    <span>📈</span> Monthly Revenue Trend
+                </div>
+                <!-- Find max value for scaling -->
+                {% set max_rev = 1 %}
+                {% for r in revenue_data %}
+                {% if r.revenue > max_rev %}
+                {% set max_rev = r.revenue %}
+                {% endif %}
+                {% endfor %}
+
+                <div class="chart-container">
+                    {% for r in revenue_data %}
+                    <div class="bar-group">
+                        <div class="bar" style="height: {{ r.height_pct }}%;" data-value="${{ r.formatted_rev }}"
+                            title="${{ r.formatted_rev }}"></div>
+                        <div class="bar-label">{{ r.month }}</div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <!-- Top Destinations -->
+            <div class="report-section">
+                <div class="section-title">
+                    <span>🌍</span> Top Destinations
+                </div>
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Rank</th>
+                            <th>Destination</th>
+                            <th>Total Orders</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for dest in top_destinations %}
+                        <tr>
+                            <td>
+                                <div class="rank-badge">{{ loop.index }}</div>
+                            </td>
+                            <td>{{ dest.city }}</td>
+                            <td style="color: #2c3e50; font-weight: 700;">{{ dest.count }}</td>
+                        </tr>
+                        {% else %}
+                        <tr>
+                            <td colspan="3" style="text-align: center; color: rgba(255,255,255,0.4);">No data available
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Top Routes -->
+            <div class="report-section">
+                <div class="section-title">
+                    <span>✈️</span> Top Routes
+                </div>
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Rank</th>
+                            <th>Route</th>
+                            <th>Flights</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for route in top_routes %}
+                        <tr>
+                            <td>
+                                <div class="rank-badge">{{ loop.index }}</div>
+                            </td>
+                            <td>{{ route.origin }} → {{ route.destination }}</td>
+                            <td style="color: #2c3e50; font-weight: 700;">{{ route.count }}</td>
+                        </tr>
+                        {% else %}
+                        <tr>
+                            <td colspan="3" style="text-align: center; color: rgba(255,255,255,0.4);">No data available
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Top Pilots -->
+            <div class="report-section">
+                <div class="section-title">
+                    <span>👨‍✈️</span> Top Pilots
+                </div>
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th style="width: 60px;">Rank</th>
+                            <th>Name</th>
+                            <th>Flight Hours</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for pilot in top_pilots %}
+                        <tr>
+                            <td>
+                                <div class="rank-badge">{{ loop.index }}</div>
+                            </td>
+                            <td style="font-weight: 500;">{{ pilot.name }}</td>
+                            <td style="font-weight: 700; color: #d35400;">{{ "{:.1f}".format(pilot.hours) }} h</td>
+                        </tr>
+                        {% else %}
+                        <tr>
+                            <td colspan="3" style="text-align: center; color: rgba(0,0,0,0.4);">No data available</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Top Flight Attendants -->
+            <div class="report-section">
+                <div class="section-title">
+                    <span>👩‍✈️</span> Top Flight Attendants
+                </div>
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th style="width: 60px;">Rank</th>
+                            <th>Name</th>
+                            <th>Flight Hours</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for attendant in top_attendants %}
+                        <tr>
+                            <td>
+                                <div class="rank-badge">{{ loop.index }}</div>
+                            </td>
+                            <td style="font-weight: 500;">{{ attendant.name }}</td>
+                            <td style="font-weight: 700; color: #d35400;">{{ "{:.1f}".format(attendant.hours) }} h</td>
+                        </tr>
+                        {% else %}
+                        <tr>
+                            <td colspan="3" style="text-align: center; color: rgba(0,0,0,0.4);">No data available</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+        </div>
+
+        <div style="text-align: center;">
+            <a href="/admin" class="nav-back">← Back to Dashboard</a>
+        </div>
+    </div>
+
+</body>
+
+</html>

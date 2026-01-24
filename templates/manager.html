@@ -304,16 +304,23 @@
                 <select name="status" class="filter-select">
                     <option value="ALL" {% if current_filter=='ALL' %}selected{% endif %}>All Flights</option>
                     <option value="ACTIVE" {% if current_filter=='ACTIVE' %}selected{% endif %}>Active</option>
-                    <option value="CANCELLED_BY_SYSTEM" {% if current_filter=='CANCELLED_BY_SYSTEM' %}selected{% endif %}>Cancelled</option>
+                    <option value="CANCELLED_BY_SYSTEM" {% if current_filter=='CANCELLED_BY_SYSTEM' %}selected{% endif
+                        %}>Cancelled</option>
                     <option value="OCCURRED" {% if current_filter=='OCCURRED' %}selected{% endif %}>Occurred</option>
                     <option value="FULL" {% if current_filter=='FULL' %}selected{% endif %}>Full</option>
                 </select>
                 <button type="submit" class="btn-filter">Filter</button>
             </form>
 
-            <a href="/create_flight" class="btn-create">
-                <span style="font-size: 1.2em;">+</span> Create New Flight
-            </a>
+            <div style="display: flex; gap: 10px;">
+                <a href="/admin/crew_locations" class="btn-create"
+                    style="background: linear-gradient(135deg, #f39c12, #d35400);">
+                    <span style="font-size: 1.2em;">🌍</span> Crew Locations
+                </a>
+                <a href="/create_flight" class="btn-create">
+                    <span style="font-size: 1.2em;">+</span> Create New Flight
+                </a>
+            </div>
         </div>
 
         <table class="flights-table">

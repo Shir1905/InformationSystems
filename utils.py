@@ -30,7 +30,7 @@ def db_cur():
         mydb = mdb.connect(
             host="localhost", 
             user='root', 
-            password='Os1357924680', 
+            password='root', 
             database="FLYTAU", 
             autocommit=True, 
             use_pure=True
@@ -59,7 +59,7 @@ def db_transaction():
         mydb = mdb.connect(
             host="localhost", 
             user='root', 
-            password='Os1357924680', 
+            password='root', 
             database="FLYTAU", 
             autocommit=False, 
             use_pure=True
@@ -192,6 +192,16 @@ class Formatters:
             
             departure_time_str, arrival_time_str = Formatters.calculate_flight_times(dep_time, duration_hours)
 
+            # Format prices for display
+            raw_prices = row[6] if row[6] else ""
+            formatted_prices = []
+            if raw_prices:
+                for p in raw_prices.split(", "):
+                    parts = p.split(":")
+                    if len(parts) == 2:
+                        # Clean format: "Economy $100" (no colon)
+                        formatted_prices.append(f"{parts[0].title()} ${float(parts[1]):.0f}")
+            
             flights.append({
                 'flight_num': row[0],
                 'flight_id': row[0],
@@ -202,7 +212,7 @@ class Formatters:
                 'departure_time': departure_time_str,
                 'arrival_time': arrival_time_str,
                 'duration': row[5],
-                'price': row[6]
+                'price': formatted_prices  # Return list of strings
             })
         return flights
 
@@ -233,6 +243,12 @@ class Formatters:
                     else:
                          status = "ACTIVE"
                          status_class = "status-green"
+                elif status_db == 'CANCELLED_BY_SYSTEM':
+                     status = "Cancelled by System"
+                     status_class = "status-red"
+                elif status_db == 'CANCELLED_BY_CUSTOMER':
+                     status = "Cancelled by Customer"
+                     status_class = "status-red"
                 elif 'CANCELLED' in status_db:
                      status = "CANCELLED"
                      status_class = "status-red"
@@ -297,7 +313,7 @@ class FlightManager:
                     F.FLIGHT_TIME, 
                     DATE_FORMAT(F.FILGHT_DATE, '%Y-%m-%d') as FLIGHT_DATE, 
                     R.DURATION,
-                    MIN(FC.CLASS_PRICE) as PRICE
+                    GROUP_CONCAT(CONCAT(FC.CLASS_TYPE, ':', FC.CLASS_PRICE) SEPARATOR ', ') as PRICES
                 FROM FLIGHT F
                 JOIN ROUTE R ON F.ROUTE_ID = R.ROUTE_ID
                 JOIN FLIGHT_CLASS FC ON F.FLIGHT_NUM = FC.FLIGHT_NUM AND F.PLANE_ID = FC.PLANE_ID
@@ -310,7 +326,7 @@ class FlightManager:
                 query += " AND F.FILGHT_DATE = %s"
                 params.append(date)
 
-            query += " GROUP BY F.FLIGHT_NUM"
+            query += " GROUP BY F.FLIGHT_NUM, R.ORIGIN_AIRPORT, R.DESTINATION_AIRPORT, F.FLIGHT_TIME, FLIGHT_DATE, R.DURATION"
             
             cursor.execute(query, tuple(params))
             return cursor.fetchall()
@@ -318,39 +334,43 @@ class FlightManager:
     @staticmethod
     def get_flight_seat_info(flight_num):
         """
-        Gets flight info for seat selection (plane size, total seats).
-        Returns: tuple (plane_size, total_seats) or None
-        Note: TOTAL_SEATS calculated from CLASS table
+        Gets flight info for seat selection (plane size, total seats, business rows).
+        Returns: tuple (plane_size, total_seats, business_rows) or None
+        Note: TOTAL_SEATS calculated from CLASS table. Rows assumed 6 seats/row.
         """
         with db_cur() as cursor:
             cursor.execute("""
-                SELECT P.SIZE, COALESCE(SUM(C.SEAT_COUNT), 0) as TOTAL_SEATS
+                SELECT P.SIZE, 
+                       (SELECT COALESCE(SUM(SEAT_COUNT), 0) FROM CLASS WHERE PLANE_ID = P.PLANE_ID) as TOTAL_SEATS,
+                       (SELECT COALESCE(SEAT_COUNT, 0)/6 FROM CLASS WHERE PLANE_ID = P.PLANE_ID AND CLASS_TYPE='BUSINESS') as BUSINESS_ROWS
                 FROM FLIGHT F 
-                JOIN PLANE P ON F.PLANE_ID = P.PLANE_ID
-                LEFT JOIN CLASS C ON P.PLANE_ID = C.PLANE_ID
+                JOIN PLANE P ON F.PLANE_ID = P.PLANE_ID 
                 WHERE F.FLIGHT_NUM = %s
-                GROUP BY P.SIZE
             """, (flight_num,))
-            return cursor.fetchone()
+            row = cursor.fetchone()
+            if row:
+                return (row[0], int(row[1]), int(row[2]) if row[2] else 0)
+            return None
 
     @staticmethod
     def get_flight_details_for_checkout(flight_num):
         """
         Gets flight details and price for checkout display.
-        Returns: tuple (flight_details dict, price_per_seat float)
+        Returns: tuple (flight_details dict, prices dict)
+        prices dict format: {'ECONOMY': 100.0, 'BUSINESS': 150.0}
         """
         with db_cur() as cursor:
+            # 1. Get Flight Details
             cursor.execute("""
-                SELECT R.ORIGIN_AIRPORT, R.DESTINATION_AIRPORT, F.FILGHT_DATE, F.FLIGHT_TIME, FC.CLASS_PRICE
+                SELECT R.ORIGIN_AIRPORT, R.DESTINATION_AIRPORT, F.FILGHT_DATE, F.FLIGHT_TIME
                 FROM FLIGHT F
                 JOIN ROUTE R ON F.ROUTE_ID = R.ROUTE_ID
-                LEFT JOIN FLIGHT_CLASS FC ON F.FLIGHT_NUM = FC.FLIGHT_NUM AND F.PLANE_ID = FC.PLANE_ID AND FC.CLASS_TYPE = 'ECONOMY'
                 WHERE F.FLIGHT_NUM = %s
             """, (flight_num,))
             result = cursor.fetchone()
             
             if not result:
-                return None, 100.0
+                return None, {'ECONOMY': 100.0}
             
             flight_details = {
                 "origin": result[0],
@@ -358,9 +378,23 @@ class FlightManager:
                 "date": result[2].strftime("%d/%m/%Y") if result[2] else "",
                 "time": Formatters.format_flight_time(result[3])
             }
-            price_per_seat = float(result[4]) if result[4] else 100.0
+
+            # 2. Get Prices for all classes
+            cursor.execute("""
+                SELECT CLASS_TYPE, CLASS_PRICE 
+                FROM FLIGHT_CLASS 
+                WHERE FLIGHT_NUM = %s
+            """, (flight_num,))
             
-            return flight_details, price_per_seat
+            prices = {}
+            for row in cursor.fetchall():
+                prices[row[0]] = float(row[1])
+                
+            # Default fallback if empty
+            if not prices:
+                prices = {'ECONOMY': 100.0}
+            
+            return flight_details, prices
 
     @staticmethod
     def get_flight_confirmation_details(flight_num):
@@ -392,9 +426,52 @@ class FlightManager:
 # AUTH MANAGER CLASS - Authentication and customer management
 # ============================================================================
 
+    @staticmethod
+    def get_all_upcoming_flights():
+        """
+        Fetches all upcoming active flights.
+        Returns: raw database rows
+        """
+        with db_cur() as cursor:
+            query = """
+                SELECT 
+                    F.FLIGHT_NUM, 
+                    R.ORIGIN_AIRPORT, 
+                    R.DESTINATION_AIRPORT, 
+                    F.FLIGHT_TIME, 
+                    DATE_FORMAT(F.FILGHT_DATE, '%Y-%m-%d') as FLIGHT_DATE, 
+                    R.DURATION,
+                    GROUP_CONCAT(CONCAT(FC.CLASS_TYPE, ':', FC.CLASS_PRICE) SEPARATOR ', ') as PRICES
+                FROM FLIGHT F
+                JOIN ROUTE R ON F.ROUTE_ID = R.ROUTE_ID
+                LEFT JOIN FLIGHT_CLASS FC ON F.FLIGHT_NUM = FC.FLIGHT_NUM AND F.PLANE_ID = FC.PLANE_ID
+                WHERE F.FLIGHT_STATUS = 'ACTIVE' AND F.FILGHT_DATE >= CURDATE()
+                GROUP BY F.FLIGHT_NUM, R.ORIGIN_AIRPORT, R.DESTINATION_AIRPORT, F.FLIGHT_TIME, FLIGHT_DATE, R.DURATION
+                ORDER BY FLIGHT_DATE, F.FLIGHT_TIME
+            """
+            cursor.execute(query)
+            return cursor.fetchall()
+
+
 class AuthManager:
     """Manager class for authentication and customer-related operations."""
     
+    @staticmethod
+    def get_customer_phones(email):
+        """
+        Fetches all phone numbers for a customer.
+        Returns a list of strings.
+        """
+        with db_cur() as cursor:
+            # Fetch from the new table
+            cursor.execute("SELECT PHONE_NUM FROM CUSTOMER_PHONE_NUMBERS WHERE EMAIL = %s", (email,))
+            results = cursor.fetchall()
+            
+            if results:
+                return [row[0] for row in results]
+            
+            return []
+
     @staticmethod
     def check_email_exists(email):
         """
@@ -423,23 +500,35 @@ class AuthManager:
         return False
 
     @staticmethod
-    def create_registered_customer(email, first_name, last_name, phone_num, passport_num, password, birth_date):
+    def create_registered_customer_v2(email, first_name, last_name, phone_num, passport_num, password, birth_date, additional_phones=None):
         """
         Creates a new registered customer in both CUSTOMER and REGISTERED_CUSTOMER tables.
+        Also inserts primary and additional phones into CUSTOMER_PHONE_NUMBERS.
         Returns: True on success, raises exception on failure
         """
         with db_transaction() as cursor:
+            # 1. Insert into base CUSTOMER table (No PHONE_NUM here)
             cursor.execute("""
                 INSERT INTO CUSTOMER (EMAIL, FIRST_NAME, LAST_NAME, CUSTOMER_TYPE)
                 VALUES (%s, %s, %s, 'REGISTERED')
             """, (email, first_name, last_name))
             
-            # Insert phone number into CUSTOMER_PHONE_NUMBERS
+            # 2. Insert Primary Phone into CUSTOMER_PHONE_NUMBERS
             cursor.execute("""
                 INSERT INTO CUSTOMER_PHONE_NUMBERS (EMAIL, PHONE_NUM)
                 VALUES (%s, %s)
             """, (email, phone_num))
+            
+            # 3. Insert Additional Phones
+            if additional_phones:
+                for p in additional_phones:
+                    if p != phone_num: # Avoid duplicate
+                         cursor.execute("""
+                            INSERT INTO CUSTOMER_PHONE_NUMBERS (EMAIL, PHONE_NUM)
+                            VALUES (%s, %s)
+                        """, (email, p))
 
+            # 4. Insert into REGISTERED_CUSTOMER (Normalized: No Name/Phone/Type columns)
             cursor.execute("""
                 INSERT INTO REGISTERED_CUSTOMER (EMAIL, PASSPORT_NUM, CUSTOMER_PASSWORD, BIRTH_DATE, REGISTRATION_DATE, TOKENS)
                 VALUES (%s, %s, %s, %s, CURDATE(), 0)
@@ -589,6 +678,19 @@ class OrderManager:
     """Manager class for order-related database operations."""
     
     @staticmethod
+    def get_next_order_id():
+        """
+        Generates the next sequential Order ID.
+        Returns: int
+        """
+        with db_cur() as cursor:
+            cursor.execute("SELECT MAX(ORDER_ID) FROM ORDERS")
+            max_id = cursor.fetchone()[0]
+            if max_id:
+                return int(max_id) + 1
+            return 10000 # Start from 10000 if table empty
+            
+    @staticmethod
     def get_user_orders(email, filter_type="all"):
         """
         Fetches user orders from DB with optional filtering.
@@ -695,23 +797,54 @@ class OrderManager:
                 if not result:
                     return None
             
+            # Get Seat Info
             cursor.execute("SELECT CONCAT(ROW_NUM, COL_NUM) FROM SEAT WHERE ORDER_ID = %s", (order_id,))
             seats = [row[0] for row in cursor.fetchall()]
             
+            # Get Business/Economy pricing
+            flight_num = result[4]
+            plane_info = FlightManager.get_flight_seat_info(flight_num)
+            business_rows = plane_info[2] if plane_info else 0
+            
+            _, prices = FlightManager.get_flight_details_for_checkout(flight_num)
+            economy_price = prices.get('ECONOMY', 100.0)
+            business_price = prices.get('BUSINESS', 150.0)
+            
+            seats_details = []
+            for seat in seats:
+                import re
+                match = re.match(r"(\d+)", seat)
+                seat_class = "Economy"
+                seat_price = economy_price
+                
+                if match:
+                    row_num = int(match.group(1))
+                    if row_num <= business_rows:
+                        seat_class = "Business"
+                        seat_price = business_price
+                
+                seats_details.append({
+                    "seat_id": seat,
+                    "class": seat_class,
+                    "price": int(seat_price)
+                })
+
             flight_date = result[7]
             now = datetime.now()
             hours_until_flight = (datetime.combine(flight_date, datetime.min.time()) - now).total_seconds() / 3600
             can_cancel = hours_until_flight > 36 and result[2] == 'ACTIVE'
-            
+
             return {
                 "order_id": result[0],
                 "total_price": result[1],
+                "price_per_seat": int(result[1] / len(seats)) if seats else 0, # Avg fallback
                 "status": result[2],
                 "flight_num": result[4],
                 "origin": result[5],
                 "destination": result[6],
                 "flight_date": result[7].strftime("%d/%m/%Y") if result[7] else "",
-                "seats": ", ".join(seats),
+                "seats": ", ".join(seats), # Keep for backward compat
+                "seats_details": seats_details, # New detailed list
                 "can_cancel": can_cancel,
                 "creation_date": result[3].strftime("%d/%m/%Y") if result[3] else ""
             }
@@ -1008,6 +1141,7 @@ class AdminFlightManager:
         
         with db_cur() as cursor:
             # Get all planes (filtered by size if needed)
+            # Include calculated TOTAL_SEATS based on SIZE (BIG=180, SMALL=120)
             if duration > 6:
                 cursor.execute("SELECT PLANE_ID, MANIFACTURER, SIZE FROM PLANE WHERE SIZE = 'BIG'")
             else:
@@ -1050,7 +1184,10 @@ class AdminFlightManager:
                         break
                 
                 if is_available:
-                    available_planes.append(plane)
+                    # Fetch real capacity from DB
+                    capacity = AdminFlightManager.get_plane_capacity(plane_id)
+                    # Append tuple with capacity (ID, Manufacturer, Size, Capacity)
+                    available_planes.append((plane[0], plane[1], plane[2], capacity))
             
             if not available_planes:
                 raise ValueError("No planes available (24h rest period required after each flight)")
@@ -1122,7 +1259,7 @@ class AdminFlightManager:
                     JOIN FLIGHT F ON PIF.FLIGHT_NUM = F.FLIGHT_NUM
                     JOIN ROUTE R ON F.ROUTE_ID = R.ROUTE_ID
                     WHERE PIF.EMPLOYEE_ID = %s 
-                    AND F.FLIGHT_STATUS = 'ACTIVE'
+                    AND F.FLIGHT_STATUS IN ('ACTIVE', 'CANCELLED_BY_ADMIN')
                     AND F.FILGHT_DATE >= DATE_SUB(%s, INTERVAL 2 DAY)
                     AND F.FILGHT_DATE <= %s
                 """, (pilot_id, flight_date, flight_date))
@@ -1215,7 +1352,7 @@ class AdminFlightManager:
                     JOIN FLIGHT F ON FAIF.FLIGHT_NUM = F.FLIGHT_NUM
                     JOIN ROUTE R ON F.ROUTE_ID = R.ROUTE_ID
                     WHERE FAIF.EMPLOYEE_ID = %s 
-                    AND F.FLIGHT_STATUS = 'ACTIVE'
+                    AND F.FLIGHT_STATUS IN ('ACTIVE', 'CANCELLED_BY_ADMIN')
                     AND F.FILGHT_DATE >= DATE_SUB(%s, INTERVAL 2 DAY)
                     AND F.FILGHT_DATE <= %s
                 """, (attendant_id, flight_date, flight_date))
@@ -1267,6 +1404,15 @@ class AdminFlightManager:
         return plane_id
 
     @staticmethod
+    def get_plane_capacity(plane_id):
+        """Fetch total seat count for a plane from the CLASS table."""
+        with db_cur() as cursor:
+            # User expectation: SEAT_COUNT is a property in every class
+            cursor.execute("SELECT SUM(SEAT_COUNT) FROM CLASS WHERE PLANE_ID = %s", (plane_id,))
+            res = cursor.fetchone()
+            return int(res[0]) if res and res[0] else 0
+
+    @staticmethod
     def validate_flight_pilots(pilot_ids, plane_size):
         """Validate the correct number of pilots based on plane size."""
         if not pilot_ids:
@@ -1299,7 +1445,7 @@ class AdminFlightManager:
     @staticmethod
     def create_new_flight(origin, destination, flight_date, flight_time, flight_num, 
                           plane_id, pilots, flight_attendants, total_seats, duration, 
-                          business_rows=0, route_id=None):
+                          business_rows=0, economy_price=100, business_price=150, route_id=None):
         """
         Insert a new flight into the database.
         Returns: flight_num on success, raises exception on failure
@@ -1322,85 +1468,64 @@ class AdminFlightManager:
                     route_id = cursor.fetchone()[0]
             
             cursor.execute("""
-                INSERT INTO FLIGHT (FLIGHT_NUM, ROUTE_ID, 
-                                   FLIGHT_STATUS, FLIGHT_TIME, FILGHT_DATE, PLANE_ID)
+                INSERT INTO FLIGHT (FLIGHT_NUM, ROUTE_ID, FLIGHT_STATUS, FLIGHT_TIME, FILGHT_DATE, PLANE_ID)
                 VALUES (%s, %s, 'ACTIVE', %s, %s, %s)
             """, (flight_num, route_id, flight_time, flight_date, plane_id))
             
             total_rows = total_seats // 6
             
-            # Calculate seat counts per class
-            business_seats = business_rows * 6 if business_rows > 0 else 0
-            economy_seats = total_seats - business_seats
-            
             if duration > 6 and business_rows > 0:
-                # Insert CLASS records (PLANE_ID, CLASS_TYPE, SEAT_COUNT)
-                cursor.execute("""
-                    INSERT INTO CLASS (PLANE_ID, CLASS_TYPE, SEAT_COUNT)
-                    VALUES (%s, 'BUSINESS', %s)
-                """, (plane_id, business_seats))
-                
-                cursor.execute("""
-                    INSERT INTO CLASS (PLANE_ID, CLASS_TYPE, SEAT_COUNT)
-                    VALUES (%s, 'ECONOMY', %s)
-                """, (plane_id, economy_seats))
-                
-                # Insert FLIGHT_CLASS records (FLIGHT_NUM, PLANE_ID, CLASS_TYPE, CLASS_PRICE)
+                # Insert FLIGHT_CLASS records for pricing
                 cursor.execute("""
                     INSERT INTO FLIGHT_CLASS (FLIGHT_NUM, PLANE_ID, CLASS_TYPE, CLASS_PRICE)
-                    VALUES (%s, %s, 'BUSINESS', 150)
-                """, (flight_num, plane_id))
+                    VALUES (%s, %s, 'BUSINESS', %s)
+                """, (flight_num, plane_id, business_price))
                 
                 cursor.execute("""
                     INSERT INTO FLIGHT_CLASS (FLIGHT_NUM, PLANE_ID, CLASS_TYPE, CLASS_PRICE)
-                    VALUES (%s, %s, 'ECONOMY', 100)
-                """, (flight_num, plane_id))
+                    VALUES (%s, %s, 'ECONOMY', %s)
+                """, (flight_num, plane_id, economy_price))
                 
-                # Insert SEAT records for business class
+                # Insert Business Seats
                 for row in range(1, business_rows + 1):
                     for col_letter in ['A', 'B', 'C', 'D', 'E', 'F']:
                         cursor.execute("""
                             INSERT INTO SEAT (ROW_NUM, COL_NUM, PRICE, AVAILABILITY, FLIGHT_NUM, CLASS_TYPE, PLANE_ID)
-                            VALUES (%s, %s, 150, 1, %s, 'BUSINESS', %s)
-                        """, (row, col_letter, flight_num, plane_id))
+                            VALUES (%s, %s, %s, 1, %s, 'BUSINESS', %s)
+                        """, (row, col_letter, business_price, flight_num, plane_id))
                 
-                # Insert SEAT records for economy class
+                # Insert Economy Seats
                 for row in range(business_rows + 1, total_rows + 1):
                     for col_letter in ['A', 'B', 'C', 'D', 'E', 'F']:
                         cursor.execute("""
                             INSERT INTO SEAT (ROW_NUM, COL_NUM, PRICE, AVAILABILITY, FLIGHT_NUM, CLASS_TYPE, PLANE_ID)
-                            VALUES (%s, %s, 100, 1, %s, 'ECONOMY', %s)
-                        """, (row, col_letter, flight_num, plane_id))
+                            VALUES (%s, %s, %s, 1, %s, 'ECONOMY', %s)
+                        """, (row, col_letter, economy_price, flight_num, plane_id))
             else:
                 # Economy only
                 cursor.execute("""
-                    INSERT INTO CLASS (PLANE_ID, CLASS_TYPE, SEAT_COUNT)
-                    VALUES (%s, 'ECONOMY', %s)
-                """, (plane_id, total_seats))
-                
-                cursor.execute("""
                     INSERT INTO FLIGHT_CLASS (FLIGHT_NUM, PLANE_ID, CLASS_TYPE, CLASS_PRICE)
-                    VALUES (%s, %s, 'ECONOMY', 100)
-                """, (flight_num, plane_id))
+                    VALUES (%s, %s, 'ECONOMY', %s)
+                """, (flight_num, plane_id, economy_price))
                 
                 for row in range(1, total_rows + 1):
                     for col_letter in ['A', 'B', 'C', 'D', 'E', 'F']:
                         cursor.execute("""
                             INSERT INTO SEAT (ROW_NUM, COL_NUM, PRICE, AVAILABILITY, FLIGHT_NUM, CLASS_TYPE, PLANE_ID)
-                            VALUES (%s, %s, 100, 1, %s, 'ECONOMY', %s)
-                        """, (row, col_letter, flight_num, plane_id))
+                            VALUES (%s, %s, %s, 1, %s, 'ECONOMY', %s)
+                        """, (row, col_letter, economy_price, flight_num, plane_id))
             
             for pilot_id in pilots:
                 cursor.execute("""
-                    INSERT INTO PILOTS_IN_FLIGHT (FLIGHT_NUM, EMPLOYEE_ID)
+                    INSERT INTO PILOTS_IN_FLIGHT (EMPLOYEE_ID, FLIGHT_NUM)
                     VALUES (%s, %s)
-                """, (flight_num, pilot_id))
+                """, (pilot_id, flight_num))
             
             for attendant_id in flight_attendants:
                 cursor.execute("""
-                    INSERT INTO FLIGHT_ATTENDANT_IN_FLIGHT (FLIGHT_NUM, EMPLOYEE_ID)
+                    INSERT INTO FLIGHT_ATTENDANT_IN_FLIGHT (EMPLOYEE_ID, FLIGHT_NUM)
                     VALUES (%s, %s)
-                """, (flight_num, attendant_id))
+                """, (attendant_id, flight_num))
             
             return flight_num
 
@@ -1545,6 +1670,92 @@ class AdminFlightManager:
             cursor.execute("UPDATE FLIGHT SET FLIGHT_STATUS = 'CANCELLED_BY_SYSTEM' WHERE FLIGHT_NUM = %s", (flight_num,))
             
             return True
+
+    @staticmethod
+    def get_all_crew_locations(target_datetime):
+        """
+        Get location of all crew members at a specific time.
+        Returns: list of dicts
+        """
+        from datetime import datetime, timedelta
+        
+        with db_cur() as cursor:
+            # Get all Pilots
+            cursor.execute("""
+                SELECT P.EMPLOYEE_ID, E.FIRST_NAME, E.LAST_NAME, 'Pilot' as ROLE
+                FROM PILOT P JOIN EMPLOYEE E ON P.EMPLOYEE_ID = E.EMPLOYEE_ID
+            """)
+            pilots = cursor.fetchall()
+            
+            # Get all Flight Attendants
+            cursor.execute("""
+                SELECT FA.EMPLOYEE_ID, E.FIRST_NAME, E.LAST_NAME, 'Flight Attendant' as ROLE
+                FROM FLIGHT_ATTENDANT FA JOIN EMPLOYEE E ON FA.EMPLOYEE_ID = E.EMPLOYEE_ID
+            """)
+            attendants = cursor.fetchall()
+            
+            all_crew = pilots + attendants
+            crew_data = []
+            
+            for crew in all_crew:
+                emp_id, fname, lname, role = crew
+                
+                # Find latest active/occurred flight before target time logic
+                # To be efficient, we query flights for this person
+                cursor.execute("""
+                    SELECT F.FLIGHT_NUM, R.ORIGIN_AIRPORT, R.DESTINATION_AIRPORT, 
+                           F.FILGHT_DATE, F.FLIGHT_TIME, R.DURATION
+                    FROM FLIGHT F
+                    JOIN ROUTE R ON F.ROUTE_ID = R.ROUTE_ID
+                    LEFT JOIN PILOTS_IN_FLIGHT PIF ON F.FLIGHT_NUM = PIF.FLIGHT_NUM
+                    LEFT JOIN FLIGHT_ATTENDANT_IN_FLIGHT FAIF ON F.FLIGHT_NUM = FAIF.FLIGHT_NUM
+                    WHERE (PIF.EMPLOYEE_ID = %s OR FAIF.EMPLOYEE_ID = %s)
+                    AND F.FLIGHT_STATUS != 'CANCELLED_BY_SYSTEM'
+                    ORDER BY F.FILGHT_DATE DESC, F.FLIGHT_TIME DESC
+                """, (emp_id, emp_id))
+                
+                flights = cursor.fetchall()
+                
+                last_relevant_flight = None
+                for fl in flights:
+                    # Handle timedelta if needed
+                    flight_time_val = (datetime.min + fl[4]).time() if isinstance(fl[4], timedelta) else fl[4]
+                    flight_dt = datetime.combine(fl[3], flight_time_val)
+                    
+                    if flight_dt <= target_datetime:
+                        last_relevant_flight = fl
+                        # Also calculate arrival to check if currently flying
+                        break
+                
+                if not last_relevant_flight:
+                    status = "Home Base"
+                    location = "Unknown / Home"
+                    details = "Has not flown recently"
+                else:
+                    f_num, origin, dest, f_date, f_time, duration = last_relevant_flight
+                    flight_time_val = (datetime.min + f_time).time() if isinstance(f_time, timedelta) else f_time
+                    departure_dt = datetime.combine(f_date, flight_time_val)
+                    arrival_dt = departure_dt + timedelta(hours=duration)
+                    
+                    if target_datetime < arrival_dt:
+                        status = "In Flight"
+                        location = f"En Route: {origin} ➝ {dest}"
+                        details = f"Flight {f_num} (Lands {arrival_dt.strftime('%H:%M')})"
+                    else:
+                        status = "At Airport"
+                        location = dest
+                        details = f"Landed from Flight {f_num} at {arrival_dt.strftime('%H:%M')}"
+
+                crew_data.append({
+                    'id': emp_id,
+                    'name': f"{fname} {lname}",
+                    'role': role,
+                    'status': status,
+                    'location': location,
+                    'details': details
+                })
+                
+            return crew_data
 
     @staticmethod
     def get_flight_details(flight_num):
@@ -1929,3 +2140,237 @@ class CrewManager:
             """, (attendant_id, first_name, last_name))
             
             return True, "Flight Attendant added successfully!"
+
+
+# ============================================================================
+# REPORTS MANAGER CLASS - Admin Analytics and Reports
+# ============================================================================
+
+class ReportsManager:
+    """Manager class for generating admin reports and statistics."""
+
+    @staticmethod
+    def get_key_metrics():
+        """
+        Returns a dictionary of key high-level metrics:
+        - Total Revenue (from orders)
+        - Total Flight Hours (sum of duration of all occurred flights)
+        - Total Active Flights
+        - Total Customers (registered)
+        """
+        metrics = {
+            'total_revenue': 0,
+            'total_hours': 0,
+            'total_flights': 0,
+            'total_customers': 0
+        }
+        
+        with db_cur() as cursor:
+            # Total Revenue (sum of all non-cancelled orders)
+            cursor.execute("SELECT SUM(TOTAL_PRICE) FROM ORDERS WHERE ORDER_STATUS != 'CANCELLED_BY_SYSTEM'")
+            res = cursor.fetchone()
+            metrics['total_revenue'] = float(res[0]) if res and res[0] else 0.0
+
+            # Total Flight Hours (sum of duration of flights that have passed)
+            cursor.execute("""
+                SELECT SUM(R.DURATION) 
+                FROM FLIGHT F 
+                JOIN ROUTE R ON F.ROUTE_ID = R.ROUTE_ID
+                WHERE F.FILGHT_DATE < CURDATE() 
+                AND F.FLIGHT_STATUS != 'CANCELLED_BY_SYSTEM'
+            """)
+            res = cursor.fetchone()
+            metrics['total_hours'] = float(res[0]) if res and res[0] else 0.0
+
+            # Total Active/Upcoming Flights
+            cursor.execute("SELECT COUNT(*) FROM FLIGHT WHERE FLIGHT_STATUS = 'ACTIVE' AND FILGHT_DATE >= CURDATE()")
+            res = cursor.fetchone()
+            metrics['total_flights'] = int(res[0]) if res and res[0] else 0
+
+            # Total Registered Customers
+            cursor.execute("SELECT COUNT(*) FROM REGISTERED_CUSTOMER")
+            res = cursor.fetchone()
+            metrics['total_customers'] = int(res[0]) if res and res[0] else 0
+
+        return metrics
+
+    @staticmethod
+    def get_revenue_by_month():
+        """
+        Returns revenue grouped by month for the last 12 months.
+        Format: [{'month': 'Jan 2024', 'revenue': 12000}, ...]
+        """
+        data = []
+        with db_cur() as cursor:
+            # Group by Month-Year of Order Creation
+            # Group by Month-Year of Order Creation
+            cursor.execute("""
+                SELECT DATE_FORMAT(CREATION_DATE, '%b %Y') as m_year, SUM(TOTAL_PRICE) 
+                FROM ORDERS 
+                WHERE ORDER_STATUS != 'CANCELLED_BY_SYSTEM'
+                GROUP BY DATE_FORMAT(CREATION_DATE, '%Y-%m'), m_year
+                ORDER BY DATE_FORMAT(CREATION_DATE, '%Y-%m') DESC
+                LIMIT 12
+            """)
+            results = cursor.fetchall()
+            
+            for row in results:
+                data.insert(0, {'month': row[0], 'revenue': float(row[1])})
+                
+        return data
+
+    @staticmethod
+    def get_top_destinations():
+        """Returns top 5 popular destinations based on order count."""
+        with db_cur() as cursor:
+            cursor.execute("""
+                SELECT R.DESTINATION_AIRPORT, COUNT(O.ORDER_ID) as order_count
+                FROM ORDERS O
+                JOIN FLIGHT F ON O.FLIGHT_NUM = F.FLIGHT_NUM
+                JOIN ROUTE R ON F.ROUTE_ID = R.ROUTE_ID
+                WHERE O.ORDER_STATUS = 'ACTIVE'
+                GROUP BY R.DESTINATION_AIRPORT
+                ORDER BY order_count DESC
+                LIMIT 5
+            """)
+            # If no data, return default empty list
+            return [{'city': row[0], 'count': row[1]} for row in cursor.fetchall()]
+
+    @staticmethod
+    def get_top_pilots():
+        """Returns top 5 pilots with most flight hours."""
+        data = []
+        with db_cur() as cursor:
+            cursor.execute("""
+                SELECT E.FIRST_NAME, E.LAST_NAME, SUM(R.DURATION) as HOURS
+                FROM PILOTS_IN_FLIGHT PIF
+                JOIN FLIGHT F ON PIF.FLIGHT_NUM = F.FLIGHT_NUM
+                JOIN ROUTE R ON F.ROUTE_ID = R.ROUTE_ID
+                JOIN EMPLOYEE E ON PIF.EMPLOYEE_ID = E.EMPLOYEE_ID
+                WHERE F.FILGHT_DATE < CURDATE()
+                AND F.FLIGHT_STATUS != 'CANCELLED_BY_SYSTEM'
+                GROUP BY PIF.EMPLOYEE_ID
+                ORDER BY HOURS DESC
+                LIMIT 5
+            """)
+            for row in cursor.fetchall():
+                data.append({
+                    'name': f"{row[0]} {row[1]}",
+                    'hours': float(row[2]) if row[2] else 0.0
+                })
+        return data
+
+    @staticmethod
+    def get_top_attendants():
+        """Returns top 5 flight attendants with most flight hours."""
+        data = []
+        with db_cur() as cursor:
+            cursor.execute("""
+                SELECT E.FIRST_NAME, E.LAST_NAME, SUM(R.DURATION) as HOURS
+                FROM FLIGHT_ATTENDANT_IN_FLIGHT FAIF
+                JOIN FLIGHT F ON FAIF.FLIGHT_NUM = F.FLIGHT_NUM
+                JOIN ROUTE R ON F.ROUTE_ID = R.ROUTE_ID
+                JOIN EMPLOYEE E ON FAIF.EMPLOYEE_ID = E.EMPLOYEE_ID
+                WHERE F.FILGHT_DATE < CURDATE()
+                AND F.FLIGHT_STATUS != 'CANCELLED_BY_SYSTEM'
+                GROUP BY FAIF.EMPLOYEE_ID
+                ORDER BY HOURS DESC
+                LIMIT 5
+            """)
+            for row in cursor.fetchall():
+                data.append({
+                    'name': f"{row[0]} {row[1]}",
+                    'hours': float(row[2]) if row[2] else 0.0
+                })
+        return data
+
+    @staticmethod
+    def get_flight_stats():
+        """
+        Returns flight-related statistics:
+        - completed_flights: Number of past flights
+        - cancelled_flights: Number of cancelled flights
+        - cancellation_rate: Percentage of cancelled flights
+        - avg_occupancy: Average seat occupancy percentage
+        """
+        stats = {
+            'completed_flights': 0,
+            'cancelled_flights': 0,
+            'cancellation_rate': 0.0,
+            'avg_occupancy': 0.0
+        }
+        
+        with db_cur() as cursor:
+            # Completed flights (past, non-cancelled)
+            cursor.execute("""
+                SELECT COUNT(*) FROM FLIGHT 
+                WHERE FILGHT_DATE < CURDATE() 
+                AND FLIGHT_STATUS != 'CANCELLED_BY_SYSTEM'
+            """)
+            res = cursor.fetchone()
+            stats['completed_flights'] = int(res[0]) if res and res[0] else 0
+            
+            # Cancelled flights
+            cursor.execute("""
+                SELECT COUNT(*) FROM FLIGHT 
+                WHERE FLIGHT_STATUS = 'CANCELLED_BY_SYSTEM'
+            """)
+            res = cursor.fetchone()
+            stats['cancelled_flights'] = int(res[0]) if res and res[0] else 0
+            
+            # Total flights for cancellation rate
+            cursor.execute("SELECT COUNT(*) FROM FLIGHT")
+            res = cursor.fetchone()
+            total_flights = int(res[0]) if res and res[0] else 0
+            
+            if total_flights > 0:
+                stats['cancellation_rate'] = round((stats['cancelled_flights'] / total_flights) * 100, 1)
+            
+            # Average occupancy (seats booked / total seats for completed flights)
+            cursor.execute("""
+                SELECT 
+                    SUM(CASE WHEN S.AVAILABILITY = 0 THEN 1 ELSE 0 END) as total_booked,
+                    COUNT(*) as total_seats
+                FROM SEAT S
+                JOIN FLIGHT F ON S.FLIGHT_NUM = F.FLIGHT_NUM
+                WHERE F.FILGHT_DATE < CURDATE() 
+                AND F.FLIGHT_STATUS != 'CANCELLED_BY_SYSTEM'
+            """)
+            res = cursor.fetchone()
+            if res and res[1] and res[1] > 0:
+                stats['avg_occupancy'] = round((float(res[0] or 0) / float(res[1])) * 100, 1)
+        
+        return stats
+
+    @staticmethod
+    def get_busiest_day():
+        """Returns the day of week with most flights scheduled."""
+        with db_cur() as cursor:
+            cursor.execute("""
+                SELECT DAYNAME(FILGHT_DATE) as day_name, COUNT(*) as flight_count
+                FROM FLIGHT
+                WHERE FLIGHT_STATUS != 'CANCELLED_BY_SYSTEM'
+                GROUP BY DAYOFWEEK(FILGHT_DATE), day_name
+                ORDER BY flight_count DESC
+                LIMIT 1
+            """)
+            res = cursor.fetchone()
+            if res:
+                return {'day': res[0], 'count': res[1]}
+            return {'day': 'N/A', 'count': 0}
+
+    @staticmethod
+    def get_top_routes():
+        """Returns top 5 busiest routes by flight count."""
+        with db_cur() as cursor:
+            cursor.execute("""
+                SELECT R.ORIGIN_AIRPORT, R.DESTINATION_AIRPORT, COUNT(F.FLIGHT_NUM) as flight_count
+                FROM FLIGHT F
+                JOIN ROUTE R ON F.ROUTE_ID = R.ROUTE_ID
+                WHERE F.FLIGHT_STATUS != 'CANCELLED_BY_SYSTEM'
+                GROUP BY R.ROUTE_ID
+                ORDER BY flight_count DESC
+                LIMIT 5
+            """)
+            return [{'origin': row[0], 'destination': row[1], 'count': row[2]} for row in cursor.fetchall()]
+

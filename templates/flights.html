@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Available Flights - FLYTAU</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+</head>
+
+<body class="homepage-bg">
+
+    <!-- Top Bar: Logo (Left) and Nav (Right) -->
+    <div
+        style="width: 100%; box-sizing: border-box; display: flex; justify-content: space-between; align-items: flex-start; padding: 10px 20px;">
+        <!-- Left: Logo & Welcome -->
+        <div style="display: flex; flex-direction: row; align-items: flex-start;">
+            <a href="/">
+                <img src="{{ url_for('static', filename='logo.png') }}" alt="FLYTAU Logo" class="logo-blend-mode"
+                    style="max-width: 110px; height: auto; cursor: pointer;">
+            </a>
+
+            {% if session.first_name %}
+            <span
+                style="margin-left: 15px; margin-top: 5px; color: #ddd; font-weight: bold; text-shadow: 1px 1px 2px rgba(0,0,0,0.8); font-size: 1.1em;">
+                Welcome, <span style="color: #fff;">{{ session.first_name }}</span>
+            </span>
+            {% else %}
+            <span
+                style="margin-left: 15px; margin-top: 5px; color: #ddd; font-weight: bold; text-shadow: 1px 1px 2px rgba(0,0,0,0.8); font-size: 1.1em;">
+                Welcome Guest
+            </span>
+            {% endif %}
+        </div>
+
+        <!-- Right: Navigation -->
+        <nav class="top-nav" style="position: static; margin-top: 5px;">
+            {% if session.first_name %}
+            {% if session.is_admin %}
+            <a href="/admin" style="color: #ffcc00;">Admin Dashboard</a>
+            <a href="/logout" style="color: #ff9999;">Logout</a>
+            {% else %}
+            <a href="/dashboard">My Profile</a>
+            <a href="/orders?filter=occurred">Flight History</a>
+            <a href="/logout" style="color: #ff9999;">Logout</a>
+            {% endif %}
+            {% else %}
+            <a href="/lookup">Find My Order</a>
+            <a href="/login?role=customer">Login</a>
+            <a href="/register">Register</a>
+            <a href="/login?role=admin" style="color: #ffcc00;">Admin Login</a>
+            {% endif %}
+        </nav>
+    </div>
+
+    <!-- Page Title -->
+    <div style="text-align: center; margin-top: 0; margin-bottom: 25px;">
+        <h1 style="margin: 0; text-shadow: 2px 2px 4px rgba(0,0,0,0.5);">Available Flights ✈️</h1>
+        {% if origin and destination %}
+        <h3 style="margin: 5px 0 0 0; color: rgba(255,255,255,0.9);">{{ origin }} → {{ destination }} | {{ date }}</h3>
+        {% else %}
+        <h3 style="margin: 5px 0 0 0; color: rgba(255,255,255,0.9);">Full Schedule</h3>
+        {% endif %}
+    </div>
+
+    <main>
+        <div class="results-container" style="max-width: 95%; margin: 0 auto; padding: 20px;">
+
+            {% if flights %}
+            <table class="flights-table"
+                style="background: rgba(255,255,255,0.95); color: #333; border-radius: 10px; overflow: hidden;">
+                <thead>
+                    <tr style="background: #1e3c72; color: white;">
+                        <th>Flight No.</th>
+                        <th>Origin</th>
+                        <th>Destination</th>
+                        <th style="white-space: nowrap; min-width: 120px;">Date</th>
+                        <th>Time</th>
+                        <th>Duration</th>
+                        <th>Price</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for flight in flights %}
+                    <tr>
+                        <td>{{ flight.flight_num }}</td>
+                        <td>{{ flight.origin }}</td>
+                        <td>{{ flight.destination }}</td>
+                        <td style="white-space: nowrap;">{{ flight.date }}</td>
+                        <td>{{ flight.time }}</td>
+                        <td>{{ flight.duration }}h</td>
+                        <td>
+                            {% for p in flight.price %}
+                            <div style="margin-bottom: 3px;">{{ p }}</div>
+                            {% endfor %}
+                        </td>
+                        <td>
+                            {% if session.is_admin %}
+                            <span class="book-btn"
+                                style="display: inline-block; padding: 8px 15px; background: gray; color: white; text-decoration: none; border-radius: 5px; cursor: not-allowed;">Book
+                                Now</span>
+                            {% else %}
+                            <a href="/purchase/{{ flight.flight_num }}" class="book-btn"
+                                style="display: inline-block; padding: 8px 15px; background: #ff8c00; color: white; text-decoration: none; border-radius: 5px;">Book
+                                Now</a>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <div
+                style="text-align: center; background: rgba(255,255,255,0.9); padding: 40px; border-radius: 10px; color: #333;">
+                <h3>No flights found for this route. 🌍</h3>
+                <p>Try a different date or destination.</p>
+            </div>
+            {% endif %}
+
+            <div class="auth-links" style="margin-top: 30px; text-align: center;">
+                <a href="/" style="color: white; font-size: 1.1em;">← Search Again</a>
+            </div>
+        </div>
+    </main>
+
+</body>
+
+</html>

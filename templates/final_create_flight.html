@@ -198,9 +198,12 @@
             <select name="plane" id="plane" required>
                 <option value="">-- Select Plane --</option>
                 {% for plane in planes %}
-                <option value="{{ plane[0] }}">{{ plane[0] }} - {{ plane[1] }} ({{ plane[2] }})</option>
+                <option value="{{ plane[0] }}">{{ plane[0] }} - {{ plane[1] }} ({{ plane[2] }}) - {{ plane[3] }} Seats
+                </option>
                 {% endfor %}
             </select>
+
+
 
             <label>Select Pilots:</label>
             <div class="checkbox-group">
@@ -225,17 +228,16 @@
             </div>
             <p class="hint">Requirements: 6 attendants for BIG plane, 3 attendants for SMALL plane</p>
 
-            <label>Total Number of Seats (must be multiple of 6):</label>
-            <input type="number" name="total_seats" placeholder="e.g., 180" min="6" step="6" required>
 
-            {% if duration > 6 %}
-            <label>Number of Business Class Rows:</label>
-            <input type="number" name="business_rows" placeholder="e.g., 5" min="0" value="0">
-            <p class="hint">Business rows will have 6 seats each at $150. Remaining rows will be Economy at $100.</p>
-            {% endif %}
+            <div style="text-align: right; margin-top: 5px; margin-bottom: 15px;">
+                <a href="/admin/crew_locations" target="_blank"
+                    style="color: white; font-family: sans-serif; font-size: 0.9em; text-decoration: none; border-bottom: 1px dotted white;">
+                    🌍 Check Crew Locations & Schedule (Opens in new tab)
+                </a>
+            </div>
 
             <div style="text-align: center;">
-                <button type="submit">✈️ Create Flight</button>
+                <button type="submit">➡️ Continue to Pricing</button>
             </div>
         </form>
 
@@ -243,6 +245,8 @@
             <a href="/admin" style="color: #aaa;">← Cancel and return to Admin Dashboard</a>
         </div>
     </div>
+
+
 </body>
 
 </html>

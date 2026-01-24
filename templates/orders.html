@@ -103,7 +103,8 @@
                     style="padding: 8px 15px; border-radius: 20px; border: none; background: rgba(255,255,255,0.9); font-weight: bold; width: 220px; text-align: center;">
                     <option value="all" {% if current_filter=='all' %}selected{% endif %}>All Orders</option>
                     <option value="active" {% if current_filter=='active' %}selected{% endif %}>Active</option>
-                    <option value="occurred" {% if current_filter=='occurred' or current_filter=='completed' %}selected{% endif %}>Occurred</option>
+                    <option value="occurred" {% if current_filter=='occurred' or current_filter=='completed'
+                        %}selected{% endif %}>Occurred</option>
                     <option value="cancelled_customer" {% if current_filter=='cancelled_customer' %}selected{% endif %}>
                         Cancelled by Customer</option>
                     <option value="cancelled_system" {% if current_filter=='cancelled_system' %}selected{% endif %}>
@@ -207,6 +208,8 @@
                         <div style="margin-top: 5px;">
                             <span class="status-badge {{ order.status_class }}">{{ order.status }}</span>
                         </div>
+                        <div style="font-size: 0.8em; color: #888; margin-top: 4px;">Order ID {{ order.ticket_id }}
+                        </div>
                     </div>
                 </div>
 
@@ -219,8 +222,9 @@
                     <div style="font-size: 0.8em; color: #888;">Total</div>
                     <div class="price-tag">${{ order.price }}</div>
 
-                    {% if order.status == 'Upcoming' %}
+                    {% if order.status == 'ACTIVE' %}
                     <form action="/cancel_order/{{ order.ticket_id }}" method="POST" style="margin-top: 10px;">
+                        <input type="hidden" name="email" value="{{ session.customer_email }}">
                         <button type="submit" class="cancel-btn"
                             style="background: #ff4d4d; color: white; border: none; padding: 5px 15px; border-radius: 20px; cursor: pointer; font-size: 0.8em; font-weight: bold;">
                             Cancel

@@ -407,7 +407,7 @@
         {% if order %}
         <!-- Boarding Pass Result - Loop through each seat -->
         <div class="boarding-pass-container">
-            {% for seat in order.seats.split(', ') %}
+            {% for seat in order.seats_details %}
             <div class="boarding-pass">
 
                 <!-- Left Section (Main) -->
@@ -458,11 +458,11 @@
                         <div class="detail-item">
                             <label>Seat</label>
                             <!-- Use the individual seat from loop -->
-                            <span>{{ seat }}</span>
+                            <span>{{ seat.seat_id }}</span>
                         </div>
                         <div class="detail-item">
                             <label>Class</label>
-                            <span>Economy</span>
+                            <span>{{ seat.class }}</span>
                         </div>
                     </div>
 
@@ -494,8 +494,8 @@
 
                     <div style="text-align: center;">
                         <!-- Optional: Show per-ticket price if you had it, or justtotal/seats -->
-                        <div class="stub-label">Total Price</div>
-                        <div class="stub-value" style="font-size: 1.2em;">${{ order.total_price }}</div>
+                        <div class="stub-label">Seat Price</div>
+                        <div class="stub-value" style="font-size: 1.2em;">${{ seat.price }}</div>
                     </div>
                 </div>
 
@@ -503,7 +503,7 @@
             {% endfor %}
 
             <!-- Global Cancel Button (Below all tickets) -->
-            {% if order.can_cancel %}
+            {% if order.status == 'ACTIVE' %}
             <div style="text-align: center; margin-top: 25px; margin-bottom: 10px;">
                 <form action="/cancel_order/{{ order.order_id }}" method="POST">
                     <input type="hidden" name="email" value="{{ email }}">

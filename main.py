@@ -15,7 +15,7 @@ from utils import (
     # Database & Auth
     db_cur, login_required, admin_required,
     # Manager Classes
-    AuthManager, FlightManager, OrderManager, SeatManager, Formatters, AdminFlightManager, PlaneManager, CrewManager
+    AuthManager, FlightManager, OrderManager, SeatManager, Formatters, AdminFlightManager, PlaneManager, CrewManager, ReportsManager
 )
 
 app = Flask(__name__)
@@ -60,6 +60,39 @@ def homepage():
                                date=date if date else 'Any Date')
 
     return render_template('home_page.html', flights=None, airports=airports_list)
+
+
+@app.route("/flight_board")
+def flight_board():
+    """Displays the full board of all upcoming active flights."""
+    flights_data = FlightManager.get_all_upcoming_flights()
+    flights = Formatters.format_flight_results(flights_data)
+    
+    return render_template('flights.html', 
+                           flights=flights,
+                           origin=None, 
+                           destination=None, 
+                           date=None)
+
+
+@app.route("/debug_schema")
+def debug_schema():
+    try:
+        output = ""
+        with utils.db_cur() as cursor:
+            tables = ['CUSTOMER', 'REGISTERED_CUSTOMER', 'CUSTOMER_PHONE_NUMBERS']
+            for table in tables:
+                output += f"<h3>Table: {table}</h3><ul>"
+                try:
+                    cursor.execute(f"DESCRIBE {table}")
+                    for col in cursor.fetchall():
+                        output += f"<li>{col}</li>"
+                except Exception as e:
+                    output += f"<li>Error: {e}</li>"
+                output += "</ul>"
+        return output
+    except Exception as e:
+        return f"Error: {e}"
 
 
 @app.route("/register", methods=["GET", "POST"])
@@ -125,12 +158,16 @@ def register():
         if AuthManager.check_passport_exists(passport_num):
             return render_error("Passport number already in use. Please use a different one.")
 
-        # Create the new customer (using first phone for now, DB can be updated later)
+        # Create the new customer 
         try:
-            AuthManager.create_registered_customer(email, first_name, last_name, phone_num, passport_num, password, birth_date)
-            # Store additional phones in session for future DB update
-            if len(phone_numbers) > 1:
-                session['additional_phones'] = phone_numbers[1:]
+            # Prepare additional phones list (excluding the primary one if needed, but the util handles that check too)
+            additional_phones = phone_numbers[1:] if len(phone_numbers) > 1 else []
+            
+            AuthManager.create_registered_customer_v2(
+                email, first_name, last_name, phone_num, passport_num, password, birth_date, 
+                additional_phones=additional_phones
+            )
+            
             return redirect("/login?success=Registration successful! Please login.")
         except mdb.Error as e:
             return render_error(f"Registration failed: {e}")
@@ -220,6 +257,11 @@ def customer_dashboard():
     
     # Get profile data (includes tokens from REGISTERED_CUSTOMER)
     profile_data = AuthManager.get_customer_details(user_email)
+
+    # Fetch all phone numbers
+    phones = AuthManager.get_customer_phones(user_email)
+    if profile_data and phones:
+        profile_data['phones_list'] = phones
     
     # Extract tokens safely
     tokens = profile_data.get('tokens', 0.0) if profile_data else 0.0
@@ -252,10 +294,15 @@ def purchase_ticket(flight_num=None):
         return "Flight not found error"
     
     total_seats_amount = int(flight_info[1])
+    business_rows = int(flight_info[2])
     
+    # Get taken seats and generate seat map using SeatManager
     # Get taken seats and generate seat map using SeatManager
     taken_seats = SeatManager.get_taken_seats(flight_num)
     dynamic_seats = SeatManager.generate_seat_map(total_seats_amount)
+    
+    # Get Prices
+    _, prices = FlightManager.get_flight_details_for_checkout(flight_num)
 
     if request.method == "POST":
         return redirect("/checkout")
@@ -263,7 +310,9 @@ def purchase_ticket(flight_num=None):
     return render_template("purchase.html",
                            flight_num=flight_num,
                            seats=dynamic_seats,
-                           taken_seats=taken_seats)
+                           taken_seats=taken_seats,
+                           business_rows=business_rows,
+                           class_prices=prices)
 
 
 @app.route("/checkout", methods=["GET", "POST"])
@@ -277,26 +326,69 @@ def checkout():
     if not flight_num or not selected_seats:
         return redirect("/")
     
-    # Auto-fill for registered users
-    default_first_name = ""
-    default_last_name = ""
-    default_email = ""
-    default_phone = ""
-    default_passport = ""
-    profile = None
+    # --- Helper: Prepare View Data (Shared for GET and Error Re-render) ---
+    def get_checkout_context(error_msg=None, form_data=None):
+        flight_details, prices = FlightManager.get_flight_details_for_checkout(flight_num)
+        
+        # Calculate Total Price
+        total_price = 0
+        if flight_details:
+             seat_info = FlightManager.get_flight_seat_info(flight_num)
+             business_rows_count = seat_info[2] if seat_info else 0
+             economy_price = prices.get('ECONOMY', 100.0)
+             business_price = prices.get('BUSINESS', 150.0)
+             
+             import re
+             for seat in selected_seats:
+                match = re.match(r"(\d+)", seat)
+                if match and int(match.group(1)) <= business_rows_count:
+                    total_price += business_price
+                else:
+                    total_price += economy_price
 
-    if "customer_email" in session:
-        user_email = session["customer_email"]
-        profile = AuthManager.get_customer_details(user_email)
-        if profile:
-            default_first_name = profile["first_name"]
-            default_last_name = profile["last_name"]
-            default_email = profile["email"]
-            default_phone = profile["phone"]
-            default_passport = profile.get("passport", "")
-    
-    # Check if this is final submission (has passenger details)
-    if request.form.get("first_name"):
+        # Defaults
+        defaults = {
+            'first_name': "", 'last_name': "", 'email': "", 
+            'phone': "", 'passport': ""
+        }
+        
+        # Pre-fill from Registered User
+        if "customer_email" in session:
+            profile = AuthManager.get_customer_details(session["customer_email"])
+            if profile:
+                defaults['first_name'] = profile["first_name"]
+                defaults['last_name'] = profile["last_name"]
+                defaults['email'] = profile["email"]
+                defaults['phone'] = profile["phone"]
+                defaults['passport'] = profile.get("passport", "")
+        
+        # Override with Form Data if provided (for error re-render)
+        if form_data:
+            defaults['first_name'] = form_data.get('first_name', defaults['first_name'])
+            defaults['last_name'] = form_data.get('last_name', defaults['last_name'])
+            defaults['email'] = form_data.get('email', defaults['email'])
+            defaults['phone'] = form_data.get('phone_num', defaults['phone'])
+
+        user_tokens = 0
+        if session.get("customer_type") == "registered":
+             details = AuthManager.get_customer_details(session.get("customer_email"))
+             user_tokens = details['tokens'] if details else 0
+
+        return render_template("checkout.html",
+                               flight_num=flight_num,
+                               selected_seats=selected_seats,
+                               flight_details=flight_details or {},
+                               total_price=total_price,
+                               default_first_name=defaults['first_name'],
+                               default_last_name=defaults['last_name'],
+                               default_email=defaults['email'],
+                               default_phone=defaults['phone'],
+                               default_passport=defaults['passport'],
+                               user_tokens=user_tokens,
+                               error=error_msg)
+
+    # --- POST Handling ---
+    if request.method == "POST" and request.form.get("first_name"):
         first_name = request.form.get("first_name")
         last_name = request.form.get("last_name")
         email = request.form.get("email")
@@ -308,17 +400,21 @@ def checkout():
             customer_type = "REGISTERED"
             email = session["customer_email"]
         
-        # Guest handling
+        # Guest Validation
         if customer_type == "GUEST":
             if not all([first_name, last_name, email, phone_num]):
-                return "Guest users must provide full details (Name, Email, Phone)."
+                return get_checkout_context(error_msg="Guest users must provide full details (Name, Email, Phone).", form_data=request.form)
+            
+            if not phone_num.isdigit() or len(phone_num) != 10:
+                return get_checkout_context(error_msg="Phone number must be exactly 10 digits.", form_data=request.form)
+
             try:
                 AuthManager.create_guest_customer(email, first_name, last_name, phone_num)
             except:
                 pass
         
         try:
-            # Get price
+            # Re-calculate price for booking logic (security)
             price_per_seat = SeatManager.get_seat_price(flight_num)
             total_price = price_per_seat * len(selected_seats)
             
@@ -332,20 +428,14 @@ def checkout():
                         with db_cur() as cursor:
                             cursor.execute("UPDATE REGISTERED_CUSTOMER SET TOKENS = TOKENS - %s WHERE EMAIL = %s", (tokens_to_deduct, email))
                 except Exception:
-                    pass # Continue flow if token deduction fails check
+                    pass 
             
-            # Generate ORDER_ID as MAX(ORDER_ID)+1 to match schema (ORDER_ID is INT)
-            with db_cur() as cursor:
-                cursor.execute("SELECT COALESCE(MAX(ORDER_ID), 0) + 1 FROM ORDERS")
-                order_id = int(cursor.fetchone()[0])
-            
-            # Create order using OrderManager
+            # Create Order
+            order_id = OrderManager.get_next_order_id()
             OrderManager.create_order(order_id, email, customer_type, total_price, flight_num)
-            
-            # Book seats using SeatManager
             SeatManager.book_seats(flight_num, selected_seats, order_id, price_per_seat)
             
-            # Update Revenue Counter
+            # Update Revenue
             with db_cur() as cursor:
                 cursor.execute("""
                     CREATE TABLE IF NOT EXISTS REVENUE_COUNTER (
@@ -356,7 +446,7 @@ def checkout():
                 cursor.execute("INSERT IGNORE INTO REVENUE_COUNTER (ID, TOTAL_REVENUE) VALUES (1, 0)")
                 cursor.execute("UPDATE REVENUE_COUNTER SET TOTAL_REVENUE = TOTAL_REVENUE + %s WHERE ID = 1", (total_price,))
             
-            # Get flight details for confirmation
+            # Confirmation Details
             flight_info = FlightManager.get_flight_confirmation_details(flight_num)
 
             return render_template("confirmation.html",
@@ -372,23 +462,10 @@ def checkout():
                                    total_price=total_price)
 
         except Exception as e:
-            return f"An error occurred during booking: {e}"
+            return get_checkout_context(error_msg=f"An error occurred during booking: {e}", form_data=request.form)
     
-    # GET request - Show checkout form
-    flight_details, price_per_seat = FlightManager.get_flight_details_for_checkout(flight_num)
-    total_price = price_per_seat * len(selected_seats) if flight_details else 0
-    
-    return render_template("checkout.html",
-                           flight_num=flight_num,
-                           selected_seats=selected_seats,
-                           flight_details=flight_details or {},
-                           total_price=total_price,
-                           default_first_name=default_first_name,
-                           default_last_name=default_last_name,
-                           default_email=default_email,
-                           default_phone=default_phone,
-                           default_passport=default_passport,
-                           user_tokens=AuthManager.get_customer_details(session.get("customer_email"))['tokens'] if session.get("customer_type") == "registered" else 0)
+    # --- GET Handling ---
+    return get_checkout_context()
 
 
 @app.route("/orders", methods=["GET"])
@@ -519,6 +596,26 @@ def confirm_cancel_flight_route(flight_num):
         return f"Error cancelling flight: {e} <a href='/manager'>Back</a>"
 
 
+@app.route("/admin/crew_locations", methods=["GET", "POST"])
+@admin_required
+def crew_locations():
+    """Admin route to track crew locations at specific times."""
+    target_time = datetime.now()
+    
+    if request.method == "POST":
+        time_str = request.form.get("target_time")
+        if time_str:
+            try:
+                target_time = datetime.strptime(time_str, "%Y-%m-%dT%H:%M")
+            except ValueError:
+                pass # Fallback to now if error
+                
+    crew_data = AdminFlightManager.get_all_crew_locations(target_time)
+    
+    return render_template("crew_locations.html", 
+                           crew_data=crew_data,
+                           current_time=target_time)
+
 @app.route("/create_flight", methods=["GET", "POST"])
 @admin_required
 def create_flight():
@@ -600,7 +697,7 @@ def create_flight():
 @app.route("/final_create_flight", methods=["POST"])
 @admin_required
 def final_create_flight():
-    """Admin route to create a new flight - Step 2: Finalize plane, crew, seats."""
+    """Admin route to create a new flight - Step 2: Select plane and crew, then redirect to pricing."""
     try:
         flight_num = int(request.form.get("flight_num"))
         origin = request.form.get("origin")
@@ -612,23 +709,22 @@ def final_create_flight():
         plane_id = request.form.get("plane")
         pilot_ids = request.form.getlist("pilot")
         attendant_ids = request.form.getlist("flight_attendants")
-        total_seats = int(request.form.get("total_seats", 0))
-        business_rows = int(request.form.get("business_rows", 0))
     except ValueError:
         return "Invalid input data format (numbers expected)", 400
     
     error_message = None
+    plane_size = None
+    total_seats = 0
     
-    # Validation checks
-    if total_seats % 6 != 0:
-        error_message = "❌ Total seats must be a multiple of 6"
-    elif business_rows * 6 > total_seats:
-        error_message = "❌ Business class rows exceed total seats"
-    elif not plane_id:
+    if not plane_id:
         error_message = "❌ Please select a plane"
     else:
         try:
             plane_size = AdminFlightManager.get_plane_size(plane_id)
+            total_seats = AdminFlightManager.get_plane_capacity(plane_id)
+            if total_seats == 0:
+                # Fallback if capacity not in DB
+                total_seats = 180 if plane_size == 'BIG' else 120
             
             min_pilots = 3 if plane_size == 'BIG' else 2
             if len(pilot_ids) < min_pilots:
@@ -661,9 +757,44 @@ def final_create_flight():
                                attendants=attendants,
                                error=error_message)
     
-    # All validations passed - create the flight
+    # Validation passed - redirect to pricing page (Step 3)
+    return render_template("flight_pricing.html",
+                           flight_num=flight_num,
+                           origin=origin,
+                           destination=destination,
+                           date=flight_date,
+                           time=flight_time,
+                           duration=duration,
+                           plane_id=plane_id,
+                           plane_size=plane_size,
+                           total_seats=total_seats,
+                           pilot_ids=pilot_ids,
+                           attendant_ids=attendant_ids)
+
+
+@app.route("/submit_create_flight", methods=["POST"])
+@admin_required
+def submit_create_flight():
+    """Admin route - Step 3: Final submission with pricing."""
     try:
-        plane_id = AdminFlightManager.validate_flight_plane(plane_id)
+        flight_num = int(request.form.get("flight_num"))
+        origin = request.form.get("origin")
+        destination = request.form.get("destination")
+        flight_date = request.form.get("date")
+        flight_time = request.form.get("time")
+        duration = float(request.form.get("duration"))
+        plane_id = request.form.get("plane")
+        total_seats = int(request.form.get("total_seats"))
+        pilot_ids = request.form.getlist("pilot")
+        attendant_ids = request.form.getlist("flight_attendants")
+        economy_price = int(request.form.get("economy_price", 100))
+        business_price = int(request.form.get("business_price", 150))
+        business_rows = int(request.form.get("business_rows", 0))
+    except ValueError:
+        return "Invalid input data format", 400
+    
+    try:
+        plane_size = AdminFlightManager.get_plane_size(plane_id)
         pilots = AdminFlightManager.validate_flight_pilots(pilot_ids, plane_size)
         attendants = AdminFlightManager.validate_flight_attendants(attendant_ids, plane_size)
         
@@ -678,7 +809,9 @@ def final_create_flight():
             flight_attendants=attendants,
             total_seats=total_seats,
             duration=duration,
-            business_rows=business_rows
+            business_rows=business_rows,
+            economy_price=economy_price,
+            business_price=business_price
         )
         
         return redirect("/admin?message=Flight created successfully!")
@@ -721,8 +854,38 @@ def cancel_flight():
 @app.route("/admin/reports", methods=["GET"])
 @admin_required
 def reports():
-    """Admin reports page (placeholder)."""
-    return "דוחות ניהוליים - בפיתוח"
+    """Admin reports page."""
+    metrics = ReportsManager.get_key_metrics()
+    revenue_data = ReportsManager.get_revenue_by_month()
+    top_destinations = ReportsManager.get_top_destinations()
+    top_pilots = ReportsManager.get_top_pilots()
+    top_attendants = ReportsManager.get_top_attendants()
+    
+    # New flight statistics
+    flight_stats = ReportsManager.get_flight_stats()
+    busiest_day = ReportsManager.get_busiest_day()
+    top_routes = ReportsManager.get_top_routes()
+    
+    # Calculate max revenue and add height percentages for chart
+    max_rev = max([r['revenue'] for r in revenue_data]) if revenue_data else 0
+    max_rev = max_rev if max_rev > 0 else 1  # Prevent division by zero
+    
+    for r in revenue_data:
+        r['height_pct'] = (r['revenue'] / max_rev) * 100
+        r['formatted_rev'] = "{:,.0f}".format(r['revenue'])
+
+    admin_name = session.get('first_name')
+
+    return render_template("admin_reports.html",
+                           metrics=metrics,
+                           revenue_data=revenue_data,
+                           top_destinations=top_destinations,
+                           top_pilots=top_pilots,
+                           top_attendants=top_attendants,
+                           flight_stats=flight_stats,
+                           busiest_day=busiest_day,
+                           top_routes=top_routes,
+                           admin_name=admin_name)
 
 
 @app.route("/create_plane", methods=["GET", "POST"])
@@ -767,13 +930,13 @@ def create_plane():
             
         try:
             # Validate input data logic
-            plane_data = {
-                'size': size,
-                'business_rows': int(business_rows) if business_rows else 0,
-                'tourist_rows': int(tourist_rows) if tourist_rows else 0,
-                'tourist_seats': int(tourist_seats) if tourist_seats else 0
-            }
-            PlaneManager.validate_plane_data(plane_data)
+            PlaneManager.validate_plane_data(
+                manufacturer=manufacturer,
+                size=size,
+                business_rows=int(business_rows) if business_rows else 0,
+                tourist_rows=int(tourist_rows) if tourist_rows else 0,
+                tourist_seats=int(tourist_seats) if tourist_seats else 0
+            )
             
             # Create the plane
             PlaneManager.create_plane(next_plane_id, manufacturer, size, purchase_date)
