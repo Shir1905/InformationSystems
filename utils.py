@@ -30,7 +30,7 @@ def db_cur():
         mydb = mdb.connect(
             host="Shirgoldner.mysql.pythonanywhere-services.com", 
             user='Shirgoldner', 
-            password='rootrot', 
+            password='rootroot', 
             database="Shirgoldner$FLYTAU_DB", 
             autocommit=True, 
             use_pure=True
@@ -2863,5 +2863,6 @@ class ReportsManager:
                 LIMIT 5
             """)
             return [{'origin': row[0], 'destination': row[1], 'count': row[2]} for row in cursor.fetchall()]
+
 
 
