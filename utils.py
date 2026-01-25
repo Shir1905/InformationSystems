@@ -28,10 +28,10 @@ def db_cur():
     cursor = None
     try:
         mydb = mdb.connect(
-            host="Shirgoldner.mysql.pythonanywhere-services.com", 
-            user='Shirgoldner', 
-            password='rootroot', 
-            database="Shirgoldner$FLYTAU_DB", 
+            host="localhost", 
+            user='root', 
+            password='Os1357924680', 
+            database="FLYTAU", 
             autocommit=True, 
             use_pure=True
         )
@@ -57,10 +57,10 @@ def db_transaction():
     cursor = None
     try:
         mydb = mdb.connect(
-            host="Shirgoldner.mysql.pythonanywhere-services.com", 
-            user='Shirgoldner', 
-            password='rootroot', 
-            database="Shirgoldner$FLYTAU_DB", 
+            host="localhost", 
+            user='root', 
+            password='Os1357924680', 
+            database="FLYTAU", 
             autocommit=False, 
             use_pure=True
         )
@@ -370,7 +370,7 @@ class FlightManager:
             result = cursor.fetchone()
             
             if not result:
-                return None, {'ECONOMY': 100.0}
+                return None, {}
             
             flight_details = {
                 "origin": result[0],
@@ -390,9 +390,9 @@ class FlightManager:
             for row in cursor.fetchall():
                 prices[row[0]] = float(row[1])
                 
-            # Default fallback if empty
+            # Return actual prices from DB (empty dict if none found)
             if not prices:
-                prices = {'ECONOMY': 100.0}
+                prices = {}
             
             return flight_details, prices
 
@@ -796,7 +796,8 @@ class OrderManager:
             # We use O.FLIGHT_NUM for joining.
             cursor.execute("""
                 SELECT O.ORDER_ID, O.TOTAL_PRICE, O.ORDER_STATUS, O.CREATION_DATE,
-                       O.FLIGHT_NUM, R.ORIGIN_AIRPORT, R.DESTINATION_AIRPORT, F.FILGHT_DATE
+                       O.FLIGHT_NUM, R.ORIGIN_AIRPORT, R.DESTINATION_AIRPORT, F.FILGHT_DATE,
+                       COALESCE(O.CANCELLATION_FEE, 0) as CANCELLATION_FEE
                 FROM ORDERS O
                 JOIN FLIGHT F ON O.FLIGHT_NUM = F.FLIGHT_NUM
                 JOIN ROUTE R ON F.ROUTE_ID = R.ROUTE_ID
@@ -809,7 +810,8 @@ class OrderManager:
                 # If O.FLIGHT_NUM is null (old order before migration), try fallback via SEAT
                 cursor.execute("""
                     SELECT O.ORDER_ID, O.TOTAL_PRICE, O.ORDER_STATUS, O.CREATION_DATE,
-                           F.FLIGHT_NUM, R.ORIGIN_AIRPORT, R.DESTINATION_AIRPORT, F.FILGHT_DATE
+                           F.FLIGHT_NUM, R.ORIGIN_AIRPORT, R.DESTINATION_AIRPORT, F.FILGHT_DATE,
+                           COALESCE(O.CANCELLATION_FEE, 0) as CANCELLATION_FEE
                     FROM ORDERS O
                     JOIN SEAT S ON O.ORDER_ID = S.ORDER_ID
                     JOIN FLIGHT F ON S.FLIGHT_NUM = F.FLIGHT_NUM
@@ -822,7 +824,7 @@ class OrderManager:
                 if not result:
                     return None
             
-            # Get Seat Info
+            # Get Seat Info (may be empty for cancelled orders)
             cursor.execute("SELECT CONCAT(ROW_NUM, COL_NUM) FROM SEAT WHERE ORDER_ID = %s", (order_id,))
             seats = [row[0] for row in cursor.fetchall()]
             
@@ -832,8 +834,8 @@ class OrderManager:
             business_rows = plane_info[2] if plane_info else 0
             
             _, prices = FlightManager.get_flight_details_for_checkout(flight_num)
-            economy_price = prices.get('ECONOMY', 100.0)
-            business_price = prices.get('BUSINESS', 150.0)
+            economy_price = prices.get('ECONOMY', 0)
+            business_price = prices.get('BUSINESS', 0)
             
             seats_details = []
             for seat in seats:
@@ -855,21 +857,28 @@ class OrderManager:
                 })
 
             flight_date = result[7]
+            cancellation_fee = float(result[8]) if len(result) > 8 else 0
             now = datetime.now()
             hours_until_flight = (datetime.combine(flight_date, datetime.min.time()) - now).total_seconds() / 3600
             can_cancel = hours_until_flight > 36 and result[2] == 'ACTIVE'
+            
+            # For cancelled orders, refund = total_price - cancellation_fee
+            total_price = float(result[1])
+            refund_amount = total_price - cancellation_fee if cancellation_fee > 0 else total_price
 
             return {
                 "order_id": result[0],
-                "total_price": result[1],
-                "price_per_seat": int(result[1] / len(seats)) if seats else 0, # Avg fallback
+                "total_price": total_price,
+                "cancellation_fee": cancellation_fee,
+                "refund_amount": refund_amount,
+                "price_per_seat": int(total_price / len(seats)) if seats else 0,
                 "status": result[2],
                 "flight_num": result[4],
                 "origin": result[5],
                 "destination": result[6],
                 "flight_date": result[7].strftime("%d/%m/%Y") if result[7] else "",
-                "seats": ", ".join(seats), # Keep for backward compat
-                "seats_details": seats_details, # New detailed list
+                "seats": ", ".join(seats),
+                "seats_details": seats_details,
                 "can_cancel": can_cancel,
                 "creation_date": result[3].strftime("%d/%m/%Y") if result[3] else ""
             }
@@ -946,16 +955,27 @@ class OrderManager:
         Cancels an order, saves cancellation fee, and refunds tokens.
         Keeps TOTAL_PRICE as original for display purposes.
         """
+        # Self-healing: Ensure CANCELLATION_FEE column exists
+        try:
+             with db_cur() as cursor:
+                cursor.execute("SELECT CANCELLATION_FEE FROM ORDERS LIMIT 1")
+        except Exception:
+            try:
+                with db_cur() as cursor:
+                    cursor.execute("ALTER TABLE ORDERS ADD COLUMN CANCELLATION_FEE FLOAT DEFAULT 0")
+            except:
+                pass
+
         with db_transaction() as cursor:
-            # 1. Update Order Status (schema enum)
+            # 1. Update Order Status (schema enum) AND Save Fee
             cursor.execute("""
                 UPDATE ORDERS 
-                SET ORDER_STATUS = 'CANCELLED_BY_CUSTOMER'
+                SET ORDER_STATUS = 'CANCELLED_BY_CUSTOMER', CANCELLATION_FEE = %s
                 WHERE ORDER_ID = %s
-            """, (order_id,))
+            """, (fee_amount, order_id))
             
-            # 2. Release Seats
-            cursor.execute("DELETE FROM SEAT WHERE ORDER_ID = %s", (order_id,))
+            # 2. Release Seats (make available again, keep ORDER_ID for history)
+            cursor.execute("UPDATE SEAT SET AVAILABILITY = 1 WHERE ORDER_ID = %s", (order_id,))
             
             # 3. Add Refund to Tokens (Only for Registered Customers)
             # Check if email is registered first
@@ -1058,30 +1078,51 @@ class SeatManager:
                 WHERE F.FLIGHT_NUM = %s AND FC.CLASS_TYPE = %s
             """, (flight_num, class_type))
             res = cursor.fetchone()
-            return float(res[0]) if res else 100.0
+            return float(res[0]) if res else 0
 
     @staticmethod
-    def book_seats(flight_num, selected_seats, order_id, price_per_seat):
+    def book_seats(flight_num, selected_seats, order_id):
         """
         Books the selected seats for an order.
+        Determines correct price per seat based on seat class (Business/Economy).
         Raises Exception if seat is already taken.
         """
         with db_cur() as cursor:
-            # Get PLANE_ID and CLASS_TYPE for this flight
+            # Get PLANE_ID for this flight
             cursor.execute("""
-                SELECT F.PLANE_ID, S.CLASS_TYPE 
+                SELECT F.PLANE_ID 
                 FROM FLIGHT F
-                LEFT JOIN SEAT S ON F.FLIGHT_NUM = S.FLIGHT_NUM AND F.PLANE_ID = S.PLANE_ID
                 WHERE F.FLIGHT_NUM = %s
                 LIMIT 1
             """, (flight_num,))
             flight_info = cursor.fetchone()
             plane_id = flight_info[0] if flight_info else None
-            class_type = flight_info[1] if flight_info and flight_info[1] else 'ECONOMY'
+            
+            # Get business rows count for this flight
+            seat_info = FlightManager.get_flight_seat_info(flight_num)
+            business_rows_count = seat_info[2] if seat_info else 0
+            
+            # Get class prices from DB
+            _, prices = FlightManager.get_flight_details_for_checkout(flight_num)
+            economy_price = prices.get('ECONOMY', 0)
+            business_price = prices.get('BUSINESS', 0)
             
             for seat_code in selected_seats:
+                # Skip empty or invalid seat codes
+                if not seat_code or len(seat_code) < 2:
+                    continue
+                    
                 row_num = seat_code[:-1]
                 col_num = seat_code[-1]
+                
+                # Determine class and price for this seat
+                seat_row = int(row_num)
+                if seat_row <= business_rows_count:
+                    class_type = 'BUSINESS'
+                    seat_price = business_price
+                else:
+                    class_type = 'ECONOMY'
+                    seat_price = economy_price
                 
                 cursor.execute("""
                     SELECT AVAILABILITY FROM SEAT 
@@ -1094,14 +1135,14 @@ class SeatManager:
                 
                 if s_res:
                     cursor.execute("""
-                        UPDATE SEAT SET AVAILABILITY = 0, ORDER_ID = %s, PRICE = %s
+                        UPDATE SEAT SET AVAILABILITY = 0, ORDER_ID = %s, PRICE = %s, CLASS_TYPE = %s
                         WHERE FLIGHT_NUM = %s AND PLANE_ID = %s AND ROW_NUM = %s AND COL_NUM = %s
-                    """, (order_id, price_per_seat, flight_num, plane_id, row_num, col_num))
+                    """, (order_id, seat_price, class_type, flight_num, plane_id, row_num, col_num))
                 else:
                     cursor.execute("""
                         INSERT INTO SEAT (ROW_NUM, COL_NUM, PRICE, AVAILABILITY, FLIGHT_NUM, CLASS_TYPE, ORDER_ID, PLANE_ID)
                         VALUES (%s, %s, %s, 0, %s, %s, %s, %s)
-                    """, (row_num, col_num, price_per_seat, flight_num, class_type, order_id, plane_id))
+                    """, (row_num, col_num, seat_price, flight_num, class_type, order_id, plane_id))
 
     @staticmethod
     def calculate_total_price(flight_num, selected_seats):
@@ -1117,16 +1158,19 @@ class SeatManager:
         
         # Get class prices
         _, prices = FlightManager.get_flight_details_for_checkout(flight_num)
-        economy_price = prices.get('ECONOMY', 100.0)
-        business_price = prices.get('BUSINESS', 150.0)
+        economy_price = prices.get('ECONOMY', 0)
+        business_price = prices.get('BUSINESS', 0)
         
         total_price = 0
         for seat in selected_seats:
+            # Skip empty or invalid seat codes
+            if not seat or len(seat) < 2:
+                continue
             # Extract row number from seat code (e.g., "12A" -> 12)
             match = re.match(r"(\d+)", seat)
             if match and int(match.group(1)) <= business_rows_count:
                 total_price += business_price
-            else:
+            elif match:
                 total_price += economy_price
         
         return total_price
@@ -1967,7 +2011,7 @@ class PlaneManager:
             }
     
     @staticmethod
-    def create_plane(plane_id, manufacturer, size, purchase_date, business_rows=0):
+    def create_plane(plane_id, manufacturer, size, purchase_date, business_rows=0, tourist_rows=0, tourist_seats=0):
         """
         Creates a new plane in the database.
         
@@ -1975,17 +2019,55 @@ class PlaneManager:
             plane_id: The plane ID (auto-generated)
             manufacturer: Boeing, Airbus, or Dassault
             size: BIG or SMALL
-            purchase_date: Date of purchase (today's date)
-            business_rows: Number of business class rows (default 0)
+            purchase_date: Date of purchase
+            business_rows: Number of business class rows (for BIG)
+            tourist_rows: Number of tourist rows (for BIG)
+            tourist_seats: Number of tourist seats (for SMALL)
             
         Returns: plane_id on success
         Raises: Exception on failure
         """
-        with db_cur() as cursor:
+        with db_transaction() as cursor:
+            # Self-healing: Ensure BUSINESS_ROWS column exists in PLANE
+            try:
+                cursor.execute("SELECT BUSINESS_ROWS FROM PLANE LIMIT 1")
+            except Exception:
+                try:
+                    cursor.execute("ALTER TABLE PLANE ADD COLUMN BUSINESS_ROWS INT DEFAULT 0")
+                except:
+                    pass
+
+            # Insert into PLANE
             cursor.execute("""
                 INSERT INTO PLANE (PLANE_ID, MANIFACTURER, SIZE, PURCHASE_DATE, BUSINESS_ROWS)
                 VALUES (%s, %s, %s, %s, %s)
             """, (str(plane_id), manufacturer, size, purchase_date, business_rows))
+            
+            # Insert into CLASS table based on size
+            if size == 'BIG':
+                # Business Class (if rows > 0)
+                if business_rows > 0:
+                    business_seats = business_rows * PlaneManager.SEATS_PER_ROW
+                    cursor.execute("""
+                        INSERT INTO CLASS (PLANE_ID, CLASS_TYPE, SEAT_COUNT) 
+                        VALUES (%s, 'BUSINESS', %s)
+                    """, (str(plane_id), business_seats))
+                
+                # Economy Class (from rows)
+                if tourist_rows > 0:
+                    economy_seats = tourist_rows * PlaneManager.SEATS_PER_ROW
+                    cursor.execute("""
+                        INSERT INTO CLASS (PLANE_ID, CLASS_TYPE, SEAT_COUNT) 
+                        VALUES (%s, 'ECONOMY', %s)
+                    """, (str(plane_id), economy_seats))
+            
+            elif size == 'SMALL':
+                # Economy Class (from seats count directly)
+                if tourist_seats > 0:
+                    cursor.execute("""
+                        INSERT INTO CLASS (PLANE_ID, CLASS_TYPE, SEAT_COUNT) 
+                        VALUES (%s, 'ECONOMY', %s)
+                    """, (str(plane_id), tourist_seats))
             
             return plane_id
     
@@ -2142,7 +2224,7 @@ class CrewManager:
     """Manages Pilots and Flight Attendants"""
 
     @staticmethod
-    def add_pilot(pilot_id, first_name, last_name, phone, city, street, house_num, start_date, license_id):
+    def add_pilot(pilot_id, first_name, last_name, phone, city, street, house_num, start_date, license_id, is_long_flight_qualified=False):
         with db_transaction() as cursor:
             # Insert into EMPLOYEE first (Parent Table)
             cursor.execute("""
@@ -2157,20 +2239,27 @@ class CrewManager:
                     FIRST_NAME VARCHAR(255),
                     LAST_NAME VARCHAR(255),
                     LICENSE_NUMBER VARCHAR(255),
+                    IS_LONG_FLIGHT_QUALIFIED BOOLEAN DEFAULT 0,
                     FOREIGN KEY (PILOT_ID) REFERENCES EMPLOYEE(EMPLOYEE_ID) ON DELETE CASCADE
                 )
             """)
+
+            # Check if column exists, if not add it
+            try:
+                cursor.execute("SELECT IS_LONG_FLIGHT_QUALIFIED FROM PILOTS LIMIT 1")
+            except Exception:
+                cursor.execute("ALTER TABLE PILOTS ADD COLUMN IS_LONG_FLIGHT_QUALIFIED BOOLEAN DEFAULT 0")
             
             # Insert into PILOTS
             cursor.execute("""
-                INSERT INTO PILOTS (PILOT_ID, FIRST_NAME, LAST_NAME, LICENSE_NUMBER)
-                VALUES (%s, %s, %s, %s)
-            """, (pilot_id, first_name, last_name, license_id))
+                INSERT INTO PILOTS (PILOT_ID, FIRST_NAME, LAST_NAME, LICENSE_NUMBER, IS_LONG_FLIGHT_QUALIFIED)
+                VALUES (%s, %s, %s, %s, %s)
+            """, (pilot_id, first_name, last_name, license_id, is_long_flight_qualified))
             
             return True, "Pilot added successfully!"
 
     @staticmethod
-    def add_attendant(attendant_id, first_name, last_name, phone, city, street, house_num, start_date):
+    def add_attendant(attendant_id, first_name, last_name, phone, city, street, house_num, start_date, is_long_flight_qualified=False):
         with db_transaction() as cursor:
              # Insert into EMPLOYEE first (Parent Table)
             cursor.execute("""
@@ -2184,15 +2273,22 @@ class CrewManager:
                     ATTENDANT_ID INT PRIMARY KEY,
                     FIRST_NAME VARCHAR(255),
                     LAST_NAME VARCHAR(255),
+                    IS_LONG_FLIGHT_QUALIFIED BOOLEAN DEFAULT 0,
                     FOREIGN KEY (ATTENDANT_ID) REFERENCES EMPLOYEE(EMPLOYEE_ID) ON DELETE CASCADE
                 )
             """)
+
+            # Check if column exists, if not add it
+            try:
+                cursor.execute("SELECT IS_LONG_FLIGHT_QUALIFIED FROM FLIGHT_ATTENDANTS LIMIT 1")
+            except Exception:
+                cursor.execute("ALTER TABLE FLIGHT_ATTENDANTS ADD COLUMN IS_LONG_FLIGHT_QUALIFIED BOOLEAN DEFAULT 0")
             
             # Insert into FLIGHT_ATTENDANTS
             cursor.execute("""
-                INSERT INTO FLIGHT_ATTENDANTS (ATTENDANT_ID, FIRST_NAME, LAST_NAME)
-                VALUES (%s, %s, %s)
-            """, (attendant_id, first_name, last_name))
+                INSERT INTO FLIGHT_ATTENDANTS (ATTENDANT_ID, FIRST_NAME, LAST_NAME, IS_LONG_FLIGHT_QUALIFIED)
+                VALUES (%s, %s, %s, %s)
+            """, (attendant_id, first_name, last_name, is_long_flight_qualified))
             
             return True, "Flight Attendant added successfully!"
 
@@ -2818,17 +2914,29 @@ class ReportsManager:
             
             # Average occupancy (seats booked / total seats for completed flights)
             cursor.execute("""
-                SELECT 
-                    SUM(CASE WHEN S.AVAILABILITY = 0 THEN 1 ELSE 0 END) as total_booked,
-                    COUNT(*) as total_seats
+                SELECT COUNT(*)
                 FROM SEAT S
                 JOIN FLIGHT F ON S.FLIGHT_NUM = F.FLIGHT_NUM
                 WHERE F.FILGHT_DATE < CURDATE() 
                 AND F.FLIGHT_STATUS != 'CANCELLED_BY_SYSTEM'
+                AND S.AVAILABILITY = 0
             """)
-            res = cursor.fetchone()
-            if res and res[1] and res[1] > 0:
-                stats['avg_occupancy'] = round((float(res[0] or 0) / float(res[1])) * 100, 1)
+            res_booked = cursor.fetchone()
+            total_booked = int(res_booked[0]) if res_booked else 0
+            
+            # 2. Get Total Capacity for those same flights (from CLASS table or PLANE table logic)
+            cursor.execute("""
+                SELECT SUM(C.SEAT_COUNT)
+                FROM FLIGHT F
+                JOIN CLASS C ON F.PLANE_ID = C.PLANE_ID
+                WHERE F.FILGHT_DATE < CURDATE() 
+                AND F.FLIGHT_STATUS != 'CANCELLED_BY_SYSTEM'
+            """)
+            res_capacity = cursor.fetchone()
+            total_capacity = int(res_capacity[0]) if res_capacity and res_capacity[0] else 0
+            
+            if total_capacity > 0:
+                stats['avg_occupancy'] = round((total_booked / total_capacity) * 100, 1)
         
         return stats
 
@@ -2863,6 +2971,4 @@ class ReportsManager:
                 LIMIT 5
             """)
             return [{'origin': row[0], 'destination': row[1], 'count': row[2]} for row in cursor.fetchall()]
-
-
 

@@ -9,6 +9,7 @@ from flask import Flask, render_template, redirect, request, session
 from flask_session import Session
 from datetime import timedelta, datetime
 import mysql.connector as mdb
+import re
 
 # Import all managers and utilities from unified utils.py
 from utils import (
@@ -292,7 +293,8 @@ def purchase_ticket(flight_num=None):
                            seats=dynamic_seats,
                            taken_seats=taken_seats,
                            business_rows=business_rows,
-                           class_prices=prices)
+                           class_prices=prices,
+                           error=request.args.get("error"))
 
 
 @app.route("/checkout", methods=["GET", "POST"])
@@ -303,8 +305,14 @@ def checkout():
     flight_num = request.form.get("flight_num") or request.args.get("flight_num")
     selected_seats = request.form.getlist("seats")
     
-    if not flight_num or not selected_seats:
+    # Filter out empty values and validate seats exist
+    selected_seats = [s.strip() for s in selected_seats if s and s.strip()]
+    
+    if not flight_num:
         return redirect("/")
+    
+    if not selected_seats:
+        return redirect(f"/purchase/{flight_num}?error=Please select at least one seat before continuing")
     
     # --- Helper: Prepare View Data (Shared for GET and Error Re-render) ---
     def get_checkout_context(error_msg=None, form_data=None):
@@ -381,9 +389,8 @@ def checkout():
                 pass
         
         try:
-            # Re-calculate price for booking logic (security)
-            price_per_seat = SeatManager.get_seat_price(flight_num)
-            total_price = price_per_seat * len(selected_seats)
+            # Calculate price correctly based on seat class (Business/Economy)
+            total_price = SeatManager.calculate_total_price(flight_num, selected_seats)
             
             # Deduct Tokens if Registered
             if customer_type == "REGISTERED":
@@ -392,7 +399,7 @@ def checkout():
             # Create Order
             order_id = OrderManager.get_next_order_id()
             OrderManager.create_order(order_id, email, customer_type, total_price, flight_num)
-            SeatManager.book_seats(flight_num, selected_seats, order_id, price_per_seat)
+            SeatManager.book_seats(flight_num, selected_seats, order_id)
             
             # Update Revenue
             ReportsManager.add_revenue(total_price)
@@ -492,6 +499,88 @@ def process_cancel(order_id):
         
     except Exception as e:
         return redirect(f"/orders?error=Processing Failed: {e}")
+
+
+@app.route("/guest_cancel_order/<order_id>", methods=["POST"])
+def guest_cancel_order(order_id):
+    """Guest order cancellation - Pre-check using email verification."""
+    email = request.form.get("email")
+    
+    if not email:
+        return redirect("/lookup?error=Email is required for cancellation")
+    
+    try:
+        # Verify the order belongs to this email
+        order_data = OrderManager.lookup_order_by_id_email(order_id, email)
+        if not order_data:
+            return redirect("/lookup?error=Order not found or email mismatch")
+        
+        # Get cancellation info
+        result = OrderManager.get_order_cancellation_info(order_id)
+        if not result:
+            return redirect("/lookup?error=Order not found")
+        
+        flight_date, flight_time, total_price_paid, order_email = result
+        total_price_paid = float(total_price_paid)
+        
+        refund_amount, fine_message = OrderManager.calculate_refund(
+            flight_date, flight_time, total_price_paid
+        )
+        
+        # If refund is 0, cancellation is not allowed (< 36 hours)
+        if refund_amount == 0:
+            return redirect("/lookup?error=Cannot cancel flight less than 36 hours before departure.")
+        
+        fee = total_price_paid - refund_amount
+        
+        return render_template("confirm_cancel.html", 
+                               order_id=order_id,
+                               fee=fee,
+                               refund=refund_amount,
+                               total=total_price_paid,
+                               email=email,
+                               is_guest=True)
+                               
+    except Exception as e:
+        return redirect(f"/lookup?error=System Error: {e}")
+
+
+@app.route("/guest_process_cancel/<order_id>", methods=["POST"])
+def guest_process_cancel(order_id):
+    """Guest order cancellation - Process the actual cancellation."""
+    email = request.form.get("email")
+    
+    if not email:
+        return redirect("/lookup?error=Email is required for cancellation")
+    
+    try:
+        # Verify the order belongs to this email
+        order_data = OrderManager.lookup_order_by_id_email(order_id, email)
+        if not order_data:
+            return redirect("/lookup?error=Order not found or email mismatch")
+        
+        result = OrderManager.get_order_cancellation_info(order_id)
+        if not result:
+            return redirect("/lookup?error=Order not found")
+             
+        flight_date, flight_time, total_price_paid, order_email = result
+        total_price_paid = float(total_price_paid)
+        
+        refund_amount, fine_message = OrderManager.calculate_refund(
+            flight_date, flight_time, total_price_paid
+        )
+        
+        # Calculate Fee
+        fee_amount = total_price_paid - refund_amount
+
+        # Execute DB Update (passing fee_amount)
+        # Note: Guests don't get token refunds, just fee is recorded
+        OrderManager.cancel_order_with_refund(order_id, refund_amount, email, fee_amount)
+        
+        return redirect("/lookup?success=Order cancelled successfully!")
+        
+    except Exception as e:
+        return redirect(f"/lookup?error=Processing Failed: {e}")
 
 
 # ============================================================================
@@ -898,9 +987,9 @@ def create_plane():
             PlaneManager.validate_plane_data(
                 manufacturer=manufacturer,
                 size=size,
-                business_rows=int(business_rows) if business_rows else 0,
-                tourist_rows=int(tourist_rows) if tourist_rows else 0,
-                tourist_seats=int(tourist_seats) if tourist_seats else 0
+                business_rows=int(business_rows) if business_rows not in (None, '') else 0,
+                tourist_rows=int(tourist_rows) if tourist_rows not in (None, '') else 0,
+                tourist_seats=int(tourist_seats) if tourist_seats not in (None, '') else 0
             )
             
             # Create the plane
@@ -909,7 +998,9 @@ def create_plane():
                 manufacturer, 
                 size, 
                 purchase_date, 
-                business_rows=int(business_rows) if business_rows else 0
+                business_rows=int(business_rows) if business_rows not in (None, '') else 0,
+                tourist_rows=int(tourist_rows) if tourist_rows not in (None, '') else 0,
+                tourist_seats=int(tourist_seats) if tourist_seats not in (None, '') else 0
             )
             
             return redirect("/admin?message=Plane " + str(next_plane_id) + " created successfully!")
@@ -949,15 +1040,29 @@ def add_crew():
         success = False
         message = ""
         
+        if not house_num.isdigit():
+             return render_template("add_crew.html", error="House number must be an integer", today_date=today_date)
+        
+        # Validation: Address must be English
+        english_pattern = re.compile(r"^[A-Za-z\s\-]+$")
+        if not english_pattern.match(city) or not english_pattern.match(street):
+             return render_template("add_crew.html", error="Address (City/Street) must be in English", today_date=today_date)
+
+        # Validation: Names must be Hebrew
+        hebrew_pattern = re.compile(r"^[\u0590-\u05FF\s]+$")
+        if not hebrew_pattern.match(first_name) or not hebrew_pattern.match(last_name):
+             return render_template("add_crew.html", error="Names must contain only Hebrew characters", today_date=today_date)
+
         try:
+            is_qualified = 1 if request.form.get("long_flight_qualified") else 0
             if role == "Pilot":
                 license_id = request.form.get("license_id")
                 success, message = CrewManager.add_pilot(
-                    emp_id, first_name, last_name, phone_num, city, street, house_num, start_date, license_id
+                    emp_id, first_name, last_name, phone_num, city, street, house_num, start_date, license_id, is_qualified
                 )
             elif role == "Flight Attendant":
                 success, message = CrewManager.add_attendant(
-                    emp_id, first_name, last_name, phone_num, city, street, house_num, start_date
+                    emp_id, first_name, last_name, phone_num, city, street, house_num, start_date, is_qualified
                 )
             else:
                 message = "Invalid Role Selected"
@@ -1026,6 +1131,27 @@ def create_admin():
         if not all([employee_id, password, first_name, last_name, phone_num, city, street, house_num]):
             return render_error("Please fill all required fields")
         
+        if not house_num.isdigit():
+             return render_error("House number must be an integer")
+        
+        # Validation: Address must be English
+        english_pattern = re.compile(r"^[A-Za-z\s\-]+$")
+        if not english_pattern.match(city) or not english_pattern.match(street):
+             return render_error("Address (City/Street) must be in English")
+        
+        # Validate Names are Hebrew
+        hebrew_pattern = re.compile(r"^[\u0590-\u05FF\s]+$")
+        if not hebrew_pattern.match(first_name) or not hebrew_pattern.match(last_name):
+             return render_error("Names must contain only Hebrew characters")
+
+        if not house_num.isdigit():
+             return render_error("House number must be an integer")
+        
+        # Validation: Address must be English
+        english_pattern = re.compile(r"^[A-Za-z\s\-]+$")
+        if not english_pattern.match(city) or not english_pattern.match(street):
+             return render_error("Address (City/Street) must be in English")
+
         # Validate employee_id format (9 digits)
         if not employee_id.isdigit() or len(employee_id) != 9:
             return render_error("Employee ID must be exactly 9 digits")
