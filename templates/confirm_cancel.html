@@ -116,9 +116,15 @@
             </div>
         </div>
 
-        <form action="/process_cancel/{{ order_id }}" method="POST">
+        <form
+            action="{% if is_guest %}/guest_process_cancel/{{ order_id }}{% else %}/process_cancel/{{ order_id }}{% endif %}"
+            method="POST">
+            {% if is_guest %}
+            <input type="hidden" name="email" value="{{ email }}">
+            {% endif %}
             <div class="btn-group">
-                <a href="/orders" class="btn-base btn-cancel">No, Go Back</a>
+                <a href="{% if is_guest %}/lookup{% else %}/orders{% endif %}" class="btn-base btn-cancel">No, Go
+                    Back</a>
                 <button type="submit" class="btn-base btn-confirm">Yes, Cancel Flight</button>
             </div>
         </form>

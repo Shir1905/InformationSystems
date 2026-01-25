@@ -285,6 +285,12 @@
 
     <main>
         <div class="search-container" style="max-width: 700px;">
+            {% if request.args.get('error') %}
+            <div
+                style="background: rgba(220, 53, 69, 0.9); color: white; padding: 15px 30px; border-radius: 10px; margin-bottom: 20px; text-align: center;">
+                ⚠️ {{ request.args.get('error') }}
+            </div>
+            {% endif %}
             <p style="text-align: center; margin-bottom: 20px;">Click on available seats to select them.</p>
 
             <form method="POST" action="/checkout">
@@ -365,10 +371,12 @@
                         <div class="legend-box available"></div>
                         Economy (${{ class_prices.get('ECONOMY', 100)|int }})
                     </div>
+                    {% if business_rows and business_rows > 0 %}
                     <div class="legend-item">
                         <div class="legend-box business"></div>
                         Business (${{ class_prices.get('BUSINESS', 150)|int }})
                     </div>
+                    {% endif %}
                     <div class="legend-item">
                         <div class="legend-box selected"></div>
                         Selected

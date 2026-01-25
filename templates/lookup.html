@@ -368,10 +368,18 @@
             <h3 style="color: rgba(255,255,255,0.8); font-weight: normal; margin-top: 5px;">Manage your booking</h3>
         </div>
 
-        {% if error %}
+
+        {% if error or request.args.get('error') %}
         <div
             style="background: rgba(220, 53, 69, 0.9); color: white; padding: 15px 30px; border-radius: 10px; margin-top: 20px;">
-            ⚠️ {{ error }}
+            ⚠️ {{ error or request.args.get('error') }}
+        </div>
+        {% endif %}
+
+        {% if request.args.get('success') %}
+        <div
+            style="background: rgba(39, 174, 96, 0.9); color: white; padding: 15px 30px; border-radius: 10px; margin-top: 20px;">
+            ✅ {{ request.args.get('success') }}
         </div>
         {% endif %}
 
@@ -425,8 +433,17 @@
                                 {{ order.status }}
                             </span>
                             {% if order.status in ['CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_SYSTEM'] %}
+                            {% if order.cancellation_fee > 0 %}
+                            <div style="color: #e74c3c; font-weight: bold; font-size: 0.7em; margin-top: 3px;">
+                                Fee: ${{ "%.2f"|format(order.cancellation_fee) }}
+                            </div>
+                            <div style="color: #2ecc71; font-weight: bold; font-size: 0.7em;">
+                                Refunded: ${{ "%.2f"|format(order.refund_amount) }}
+                            </div>
+                            {% else %}
                             <div style="color: #2ecc71; font-weight: bold; font-size: 0.7em; margin-top: 3px;">FULLY
                                 REFUNDED</div>
+                            {% endif %}
                             {% endif %}
                         </div>
                     </div>
@@ -505,7 +522,7 @@
             <!-- Global Cancel Button (Below all tickets) -->
             {% if order.status == 'ACTIVE' %}
             <div style="text-align: center; margin-top: 25px; margin-bottom: 10px;">
-                <form action="/cancel_order/{{ order.order_id }}" method="POST">
+                <form action="/guest_cancel_order/{{ order.order_id }}" method="POST">
                     <input type="hidden" name="email" value="{{ email }}">
                     <button type="submit" class="global-cancel-btn">
                         Cancel Entire Order
