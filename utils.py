@@ -28,10 +28,10 @@ def db_cur():
     cursor = None
     try:
         mydb = mdb.connect(
-            host="localhost", 
-            user='root', 
-            password='root', 
-            database="FLYTAU", 
+            host="Shirgoldner.mysql.pythonanywhere-services.com", 
+            user='Shirgoldner', 
+            password='rootrot', 
+            database="Shirgoldner$FLYTAU_DB", 
             autocommit=True, 
             use_pure=True
         )
@@ -57,10 +57,10 @@ def db_transaction():
     cursor = None
     try:
         mydb = mdb.connect(
-            host="localhost", 
-            user='root', 
-            password='root', 
-            database="FLYTAU", 
+            host="Shirgoldner.mysql.pythonanywhere-services.com", 
+            user='Shirgoldner', 
+            password='rootroot', 
+            database="Shirgoldner$FLYTAU_DB", 
             autocommit=False, 
             use_pure=True
         )
@@ -2863,4 +2863,5 @@ class ReportsManager:
                 LIMIT 5
             """)
             return [{'origin': row[0], 'destination': row[1], 'count': row[2]} for row in cursor.fetchall()]
+
 
