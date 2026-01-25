@@ -28,10 +28,10 @@ def db_cur():
     cursor = None
     try:
         mydb = mdb.connect(
-            host="localhost", 
-            user='root', 
-            password='Os1357924680', 
-            database="FLYTAU", 
+            host="Shirgoldner.mysql.pythonanywhere-services.com", 
+            user='Shirgoldner', 
+            password='rootroot', 
+            database="Shirgoldner$FLYTAU_DB", 
             autocommit=True, 
             use_pure=True
         )
@@ -57,10 +57,10 @@ def db_transaction():
     cursor = None
     try:
         mydb = mdb.connect(
-            host="localhost", 
-            user='root', 
-            password='Os1357924680', 
-            database="FLYTAU", 
+            host="Shirgoldner.mysql.pythonanywhere-services.com", 
+            user='Shirgoldner', 
+            password='rootroot', 
+            database="Shirgoldner$FLYTAU_DB", 
             autocommit=False, 
             use_pure=True
         )
