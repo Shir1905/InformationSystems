@@ -213,7 +213,7 @@
     </div>
     {% endif %}
 
-    <form action="/register" method="post" class="register-form">
+    <form action="/register#phones-container" method="post" class="register-form">
 
       <div class="input-group">
         <label for="first_name">First Name</label>
@@ -239,10 +239,16 @@
           autocomplete="new-password" value="{{ form_data.password if form_data else '' }}">
       </div>
 
-      <div class="input-group">
+      <div class="input-group full-width">
         <label for="passport_num">Passport Number</label>
         <input type="text" id="passport_num" name="passport_num" placeholder="Passport No." required
           value="{{ form_data.passport_num if form_data else '' }}">
+      </div>
+
+      <div class="input-group full-width">
+        <label for="birth_date">Date of Birth</label>
+        <input type="date" id="birth_date" name="birth_date" required max="{{ today }}"
+          value="{{ form_data.birth_date if form_data else '' }}">
       </div>
 
       <div class="input-group full-width">
@@ -263,12 +269,6 @@
           {% endfor %}
         </div>
         <input type="hidden" name="phone_count" value="{{ phone_count }}">
-      </div>
-
-      <div class="input-group full-width">
-        <label for="birth_date">Date of Birth</label>
-        <input type="date" id="birth_date" name="birth_date" required max="{{ today }}"
-          value="{{ form_data.birth_date if form_data else '' }}">
       </div>
 
       <button type="submit" class="register-btn">Create Account</button>

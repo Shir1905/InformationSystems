@@ -75,26 +75,6 @@ def flight_board():
                            date=None)
 
 
-@app.route("/debug_schema")
-def debug_schema():
-    try:
-        output = ""
-        with utils.db_cur() as cursor:
-            tables = ['CUSTOMER', 'REGISTERED_CUSTOMER', 'CUSTOMER_PHONE_NUMBERS']
-            for table in tables:
-                output += f"<h3>Table: {table}</h3><ul>"
-                try:
-                    cursor.execute(f"DESCRIBE {table}")
-                    for col in cursor.fetchall():
-                        output += f"<li>{col}</li>"
-                except Exception as e:
-                    output += f"<li>Error: {e}</li>"
-                output += "</ul>"
-        return output
-    except Exception as e:
-        return f"Error: {e}"
-
-
 @app.route("/register", methods=["GET", "POST"])
 def register():
     """User registration route."""
@@ -330,21 +310,8 @@ def checkout():
     def get_checkout_context(error_msg=None, form_data=None):
         flight_details, prices = FlightManager.get_flight_details_for_checkout(flight_num)
         
-        # Calculate Total Price
-        total_price = 0
-        if flight_details:
-             seat_info = FlightManager.get_flight_seat_info(flight_num)
-             business_rows_count = seat_info[2] if seat_info else 0
-             economy_price = prices.get('ECONOMY', 100.0)
-             business_price = prices.get('BUSINESS', 150.0)
-             
-             import re
-             for seat in selected_seats:
-                match = re.match(r"(\d+)", seat)
-                if match and int(match.group(1)) <= business_rows_count:
-                    total_price += business_price
-                else:
-                    total_price += economy_price
+        # Calculate Total Price using SeatManager utility
+        total_price = SeatManager.calculate_total_price(flight_num, selected_seats) if flight_details else 0
 
         # Defaults
         defaults = {
@@ -420,15 +387,7 @@ def checkout():
             
             # Deduct Tokens if Registered
             if customer_type == "REGISTERED":
-                try:
-                    cust_details = AuthManager.get_customer_details(email)
-                    current_tokens = cust_details.get('tokens', 0) if cust_details else 0
-                    if current_tokens > 0:
-                        tokens_to_deduct = min(current_tokens, total_price)
-                        with db_cur() as cursor:
-                            cursor.execute("UPDATE REGISTERED_CUSTOMER SET TOKENS = TOKENS - %s WHERE EMAIL = %s", (tokens_to_deduct, email))
-                except Exception:
-                    pass 
+                AuthManager.deduct_tokens(email, total_price)
             
             # Create Order
             order_id = OrderManager.get_next_order_id()
@@ -436,15 +395,7 @@ def checkout():
             SeatManager.book_seats(flight_num, selected_seats, order_id, price_per_seat)
             
             # Update Revenue
-            with db_cur() as cursor:
-                cursor.execute("""
-                    CREATE TABLE IF NOT EXISTS REVENUE_COUNTER (
-                        ID INT PRIMARY KEY DEFAULT 1,
-                        TOTAL_REVENUE DECIMAL(15, 2) DEFAULT 0
-                    )
-                """)
-                cursor.execute("INSERT IGNORE INTO REVENUE_COUNTER (ID, TOTAL_REVENUE) VALUES (1, 0)")
-                cursor.execute("UPDATE REVENUE_COUNTER SET TOTAL_REVENUE = TOTAL_REVENUE + %s WHERE ID = 1", (total_price,))
+            ReportsManager.add_revenue(total_price)
             
             # Confirmation Details
             flight_info = FlightManager.get_flight_confirmation_details(flight_num)
@@ -727,12 +678,12 @@ def final_create_flight():
                 total_seats = 180 if plane_size == 'BIG' else 120
             
             min_pilots = 3 if plane_size == 'BIG' else 2
-            if len(pilot_ids) < min_pilots:
-                error_message = f"❌ You must select at least {min_pilots} pilots for a {plane_size} plane"
+            if len(pilot_ids) != min_pilots:
+                error_message = f"❌ You must select exactly {min_pilots} pilots for a {plane_size} plane"
             
             min_attendants = 6 if plane_size == 'BIG' else 3
-            if not error_message and len(attendant_ids) < min_attendants:
-                error_message = f"❌ You must select at least {min_attendants} flight attendants for a {plane_size} plane"
+            if not error_message and len(attendant_ids) != min_attendants:
+                error_message = f"❌ You must select exactly {min_attendants} flight attendants for a {plane_size} plane"
         except Exception as e:
             error_message = f"❌ Error validating plane: {e}"
     
@@ -789,12 +740,14 @@ def submit_create_flight():
         attendant_ids = request.form.getlist("flight_attendants")
         economy_price = int(request.form.get("economy_price", 100))
         business_price = int(request.form.get("business_price", 150))
-        business_rows = int(request.form.get("business_rows", 0))
     except ValueError:
         return "Invalid input data format", 400
-    
+
     try:
-        plane_size = AdminFlightManager.get_plane_size(plane_id)
+        plane_config = AdminFlightManager.get_plane_config(plane_id)
+        plane_size = plane_config['size']
+        business_rows = plane_config['business_rows']
+        
         pilots = AdminFlightManager.validate_flight_pilots(pilot_ids, plane_size)
         attendants = AdminFlightManager.validate_flight_attendants(attendant_ids, plane_size)
         
@@ -866,6 +819,14 @@ def reports():
     busiest_day = ReportsManager.get_busiest_day()
     top_routes = ReportsManager.get_top_routes()
     
+    # New Graph Data
+    booking_trend = ReportsManager.get_bookings_cancellation_trend()
+    flight_status_dist = ReportsManager.get_flight_status_distribution()
+    customer_rev_dist = ReportsManager.get_customer_revenue_distribution()
+    
+    # Generate automated conclusions
+    conclusions = ReportsManager.get_data_conclusions(revenue_data, flight_stats, top_destinations)
+    
     # Calculate max revenue and add height percentages for chart
     max_rev = max([r['revenue'] for r in revenue_data]) if revenue_data else 0
     max_rev = max_rev if max_rev > 0 else 1  # Prevent division by zero
@@ -885,6 +846,10 @@ def reports():
                            flight_stats=flight_stats,
                            busiest_day=busiest_day,
                            top_routes=top_routes,
+                           conclusions=conclusions,
+                           booking_trend=booking_trend,
+                           flight_status_dist=flight_status_dist,
+                           customer_rev_dist=customer_rev_dist,
                            admin_name=admin_name)
 
 
@@ -939,7 +904,13 @@ def create_plane():
             )
             
             # Create the plane
-            PlaneManager.create_plane(next_plane_id, manufacturer, size, purchase_date)
+            PlaneManager.create_plane(
+                next_plane_id, 
+                manufacturer, 
+                size, 
+                purchase_date, 
+                business_rows=int(business_rows) if business_rows else 0
+            )
             
             return redirect("/admin?message=Plane " + str(next_plane_id) + " created successfully!")
             
@@ -999,6 +970,33 @@ def add_crew():
             return render_template("add_crew.html", error=message, today_date=today_date)
 
     return render_template("add_crew.html", today_date=today_date)
+
+
+@app.route("/manage_crew", methods=["GET"])
+@admin_required
+def manage_crew():
+    """Admin route to view and manage crew members."""
+    crew_list = CrewManager.get_all_crew()
+    # Check deletability for each crew member
+    for crew in crew_list:
+        can_delete, msg, _ = CrewManager.check_crew_deletable(crew['id'])
+        crew['can_delete'] = can_delete
+        crew['delete_message'] = msg
+    
+    message = request.args.get('message')
+    error = request.args.get('error')
+    return render_template("manage_crew.html", crew_list=crew_list, message=message, error=error)
+
+
+@app.route("/delete_crew/<employee_id>", methods=["POST"])
+@admin_required
+def delete_crew(employee_id):
+    """Admin route to delete a crew member."""
+    success, message = CrewManager.delete_crew(employee_id)
+    if success:
+        return redirect(f"/manage_crew?message={message}")
+    else:
+        return redirect(f"/manage_crew?error={message}")
 
 
 @app.route("/create_admin", methods=["GET", "POST"])

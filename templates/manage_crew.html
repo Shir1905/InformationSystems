@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Manage Crew - FLYTAU</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+    <style>
+        body {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: flex-start;
+            padding-top: 20px;
+            min-height: 100vh;
+        }
+
+        .crew-container {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(20px);
+            padding: 40px;
+            border-radius: 30px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            box-shadow: 0 15px 35px rgba(0, 0, 0, 0.3);
+            width: 90%;
+            max-width: 1000px;
+        }
+
+        .crew-header {
+            text-align: center;
+            margin-bottom: 30px;
+            color: white;
+        }
+
+        .crew-header h2 {
+            font-size: 2.2em;
+            margin-bottom: 10px;
+        }
+
+        .message-box {
+            padding: 15px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            text-align: center;
+            font-weight: bold;
+        }
+
+        .message-success {
+            background: rgba(0, 255, 0, 0.2);
+            border: 1px solid #00ff00;
+            color: #00ff00;
+        }
+
+        .message-error {
+            background: rgba(255, 0, 0, 0.2);
+            border: 1px solid #ff5555;
+            color: #ff5555;
+        }
+
+        .crew-table {
+            width: 100%;
+            border-collapse: collapse;
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 15px;
+            overflow: hidden;
+        }
+
+        .crew-table th {
+            background: linear-gradient(135deg, #1e3c72 0%, #2a5298 100%);
+            color: white;
+            padding: 15px;
+            text-align: left;
+            font-weight: 600;
+        }
+
+        .crew-table td {
+            padding: 12px 15px;
+            border-bottom: 1px solid #eee;
+            color: #333;
+        }
+
+        .crew-table tr:last-child td {
+            border-bottom: none;
+        }
+
+        .crew-table tr:hover td {
+            background: #f5f6fa;
+        }
+
+        .role-badge {
+            padding: 5px 12px;
+            border-radius: 20px;
+            font-size: 0.85em;
+            font-weight: bold;
+        }
+
+        .role-pilot {
+            background: #e3f2fd;
+            color: #1565c0;
+        }
+
+        .role-attendant {
+            background: #fce4ec;
+            color: #c2185b;
+        }
+
+        .delete-btn {
+            background: #ff4d4d;
+            color: white;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 20px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: all 0.3s;
+        }
+
+        .delete-btn:hover {
+            background: #ff1a1a;
+            transform: scale(1.05);
+        }
+
+        .delete-btn:disabled {
+            background: #aaa;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .unavailable-text {
+            color: #e67e22;
+            font-size: 0.85em;
+            font-weight: 500;
+        }
+
+        .nav-links {
+            text-align: center;
+            margin-top: 30px;
+        }
+
+        .nav-links a {
+            color: white;
+            text-decoration: none;
+            margin: 0 15px;
+            font-weight: 500;
+        }
+
+        .nav-links a:hover {
+            text-decoration: underline;
+        }
+    </style>
+</head>
+
+<body class="homepage-bg">
+
+    <!-- Standardized Top Navbar -->
+    <div
+        style="width: 100%; box-sizing: border-box; display: flex; justify-content: space-between; align-items: flex-start; padding: 10px 20px;">
+        <!-- Left: Logo & Welcome -->
+        <div style="display: flex; flex-direction: row; align-items: flex-start;">
+            <a href="/">
+                <img src="{{ url_for('static', filename='logo.png') }}" alt="FLYTAU Logo" class="logo-blend-mode"
+                    style="max-width: 110px; height: auto; cursor: pointer;">
+            </a>
+
+            <span
+                style="margin-left: 15px; margin-top: 5px; color: #ddd; font-weight: bold; text-shadow: 1px 1px 2px rgba(0,0,0,0.8); font-size: 1.1em;">
+                Welcome, <span style="color: #fff;">{{ session.first_name }}</span>
+            </span>
+        </div>
+
+        <!-- Right: Navigation -->
+        <nav class="top-nav" style="position: static; margin-top: 5px;">
+            <a href="/admin" style="color: #ffcc00;">Admin Dashboard</a>
+            <a href="/logout" style="color: #ff9999;">Logout</a>
+        </nav>
+    </div>
+
+    <div class="crew-container" style="margin-top: 20px;">
+        <div class="crew-header">
+            <h2>👥 Manage Crew</h2>
+            <p style="color: rgba(255,255,255,0.7);">View and manage pilots and flight attendants</p>
+        </div>
+
+        {% if message %}
+        <div class="message-box message-success">
+            ✅ {{ message }}
+        </div>
+        {% endif %}
+
+        {% if error %}
+        <div class="message-box message-error">
+            ❌ {{ error }}
+        </div>
+        {% endif %}
+
+        {% if crew_list %}
+        <table class="crew-table">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Name</th>
+                    <th>Phone</th>
+                    <th>Role</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for crew in crew_list %}
+                <tr>
+                    <td>{{ crew.id }}</td>
+                    <td>{{ crew.first_name }} {{ crew.last_name }}</td>
+                    <td>{{ crew.phone }}</td>
+                    <td>
+                        <span class="role-badge {{ 'role-pilot' if crew.role == 'Pilot' else 'role-attendant' }}">
+                            {{ crew.role }}
+                        </span>
+                    </td>
+                    <td>
+                        {% if crew.can_delete %}
+                        <form action="/delete_crew/{{ crew.id }}" method="POST" style="display: inline;">
+                            <button type="submit" class="delete-btn">🗑️ Delete</button>
+                        </form>
+                        {% else %}
+                        <span class="unavailable-text">{{ crew.delete_message }}</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <div style="text-align: center; color: white; padding: 40px;">
+            <h3>No crew members found</h3>
+            <p>Add pilots and flight attendants to see them here.</p>
+        </div>
+        {% endif %}
+
+        <div class="nav-links">
+            <a href="/add_crew">➕ Add New Crew Member</a>
+            <a href="/admin">← Back to Dashboard</a>
+        </div>
+    </div>
+
+</body>
+
+</html>

@@ -28,10 +28,10 @@ def db_cur():
     cursor = None
     try:
         mydb = mdb.connect(
-            host="Shirgoldner.mysql.pythonanywhere-services.com", 
-            user='Shirgoldner', 
-            password='rootroot', 
-            database="Shirgoldner$FLYTAU_DB", 
+            host="localhost", 
+            user='root', 
+            password='root', 
+            database="FLYTAU", 
             autocommit=True, 
             use_pure=True
         )
@@ -57,10 +57,10 @@ def db_transaction():
     cursor = None
     try:
         mydb = mdb.connect(
-            host="Shirgoldner.mysql.pythonanywhere-services.com", 
-            user='Shirgoldner', 
-            password='rootroot', 
-            database="Shirgoldner$FLYTAU_DB", 
+            host="localhost", 
+            user='root', 
+            password='root', 
+            database="FLYTAU", 
             autocommit=False, 
             use_pure=True
         )
@@ -669,6 +669,31 @@ class AuthManager:
             
             return True
 
+    @staticmethod
+    def deduct_tokens(email, max_amount):
+        """
+        Deducts tokens from a registered customer's account.
+        Deducts min(current_tokens, max_amount) to avoid negative balance.
+        Silently fails if any error occurs (as per original behavior).
+        Returns: amount actually deducted, or 0 if failed/no tokens
+        """
+        try:
+            with db_cur() as cursor:
+                # Get current tokens
+                cursor.execute("SELECT COALESCE(TOKENS, 0) FROM REGISTERED_CUSTOMER WHERE EMAIL = %s", (email,))
+                result = cursor.fetchone()
+                current_tokens = float(result[0]) if result else 0
+                
+                if current_tokens > 0:
+                    tokens_to_deduct = min(current_tokens, max_amount)
+                    cursor.execute(
+                        "UPDATE REGISTERED_CUSTOMER SET TOKENS = TOKENS - %s WHERE EMAIL = %s",
+                        (tokens_to_deduct, email)
+                    )
+                    return tokens_to_deduct
+            return 0
+        except Exception:
+            return 0
 
 # ============================================================================
 # ORDER MANAGER CLASS - Order-related database operations
@@ -947,46 +972,39 @@ class OrderManager:
     @staticmethod
     def get_company_profits():
         """
-        Gets total company profits from non-cancelled orders.
+        Gets total company profits:
+        - Full price for ACTIVE orders
+        - Cancellation fee for CANCELLED_BY_CUSTOMER
+        - Nothing for CANCELLED_BY_SYSTEM (full refund)
         """
         try:
             with db_cur() as cursor:
-                cursor.execute("SELECT TOTAL_PROFIT FROM COMPANY_PROFITS")
+                # Ensure CANCELLATION_FEE column exists
+                try:
+                    cursor.execute("SELECT CANCELLATION_FEE FROM ORDERS LIMIT 1")
+                except Exception:
+                    cursor.execute("ALTER TABLE ORDERS ADD COLUMN CANCELLATION_FEE FLOAT DEFAULT 0")
+                
+                # Calculate profits with consistent logic
+                cursor.execute("""
+                    SELECT COALESCE(SUM(
+                        CASE 
+                            WHEN ORDER_STATUS = 'CANCELLED_BY_SYSTEM' THEN 0
+                            WHEN ORDER_STATUS = 'CANCELLED_BY_CUSTOMER' THEN COALESCE(CANCELLATION_FEE, 0)
+                            ELSE CAST(TOTAL_PRICE AS DECIMAL(10,2))
+                        END
+                    ), 0) as TOTAL_PROFIT 
+                    FROM ORDERS
+                """)
                 result = cursor.fetchone()
-                return result[0] if result else 0
-        except Exception:
-            # View likely missing or outdated, fix in fresh connection
-            try:
-                with db_cur() as cursor:
-                    # Ensure column exists for the view
-                    try:
-                        cursor.execute("SELECT CANCELLATION_FEE FROM ORDERS LIMIT 1")
-                    except Exception:
-                        cursor.execute("ALTER TABLE ORDERS ADD COLUMN CANCELLATION_FEE FLOAT DEFAULT 0")
-
-                    cursor.execute("""
-                        CREATE OR REPLACE VIEW COMPANY_PROFITS AS
-                        SELECT COALESCE(SUM(
-                            CASE 
-                                WHEN ORDER_STATUS = 'CANCELLED' THEN COALESCE(CANCELLATION_FEE, 0)
-                                ELSE CAST(TOTAL_PRICE AS FLOAT)
-                            END
-                        ), 0) as TOTAL_PROFIT 
-                        FROM ORDERS
-                    """)
-            except Exception:
-                pass
-            
-            # Retry
-            with db_cur() as cursor:
-                cursor.execute("SELECT TOTAL_PROFIT FROM COMPANY_PROFITS")
-                result = cursor.fetchone()
-                return result[0] if result else 0
+                return float(result[0]) if result and result[0] else 0
+        except Exception as e:
+            return 0
 
 
-# ============================================================================
+
 # SEAT MANAGER CLASS - Seat-related database operations
-# ============================================================================
+
 
 class SeatManager:
     """Manager class for seat-related database operations."""
@@ -1085,10 +1103,38 @@ class SeatManager:
                         VALUES (%s, %s, %s, 0, %s, %s, %s, %s)
                     """, (row_num, col_num, price_per_seat, flight_num, class_type, order_id, plane_id))
 
+    @staticmethod
+    def calculate_total_price(flight_num, selected_seats):
+        """
+        Calculates total price for selected seats based on their class.
+        Seats in business rows (row number <= business_rows_count) get business price.
+        All other seats get economy price.
+        Returns: float total price
+        """
+        # Get flight seat info (includes business rows count)
+        seat_info = FlightManager.get_flight_seat_info(flight_num)
+        business_rows_count = seat_info[2] if seat_info else 0
+        
+        # Get class prices
+        _, prices = FlightManager.get_flight_details_for_checkout(flight_num)
+        economy_price = prices.get('ECONOMY', 100.0)
+        business_price = prices.get('BUSINESS', 150.0)
+        
+        total_price = 0
+        for seat in selected_seats:
+            # Extract row number from seat code (e.g., "12A" -> 12)
+            match = re.match(r"(\d+)", seat)
+            if match and int(match.group(1)) <= business_rows_count:
+                total_price += business_price
+            else:
+                total_price += economy_price
+        
+        return total_price
 
-# ============================================================================
+
+
 # ADMIN FLIGHT MANAGER CLASS - Admin operations for flights
-# ============================================================================
+
 
 class AdminFlightManager:
     """Manager class for admin flight operations (creation, cancellation, etc.)."""
@@ -1395,6 +1441,17 @@ class AdminFlightManager:
             cursor.execute("SELECT SIZE FROM PLANE WHERE PLANE_ID = %s", (plane_id,))
             res = cursor.fetchone()
             return res[0] if res else None
+
+    @staticmethod
+    def get_plane_config(plane_id):
+        """Fetch size and business rows config for a plane."""
+        with db_cur() as cursor:
+            # Try to fetch BUSINESS_ROWS, default to 0 if column doesn't exist (handled by DB schema update)
+            cursor.execute("SELECT SIZE, BUSINESS_ROWS FROM PLANE WHERE PLANE_ID = %s", (plane_id,))
+            res = cursor.fetchone()
+            if res:
+                return {'size': res[0], 'business_rows': res[1]}
+            return None
 
     @staticmethod
     def validate_flight_plane(plane_id):
@@ -1793,9 +1850,9 @@ class AdminFlightManager:
             }
 
 
-# ============================================================================
+
 # PLANE MANAGER CLASS - Plane-related database operations
-# ============================================================================
+
 
 class PlaneManager:
     """Manager class for plane-related database operations."""
@@ -1910,7 +1967,7 @@ class PlaneManager:
             }
     
     @staticmethod
-    def create_plane(plane_id, manufacturer, size, purchase_date):
+    def create_plane(plane_id, manufacturer, size, purchase_date, business_rows=0):
         """
         Creates a new plane in the database.
         
@@ -1919,15 +1976,16 @@ class PlaneManager:
             manufacturer: Boeing, Airbus, or Dassault
             size: BIG or SMALL
             purchase_date: Date of purchase (today's date)
+            business_rows: Number of business class rows (default 0)
             
         Returns: plane_id on success
         Raises: Exception on failure
         """
         with db_cur() as cursor:
             cursor.execute("""
-                INSERT INTO PLANE (PLANE_ID, MANIFACTURER, SIZE, PURCHASE_DATE)
-                VALUES (%s, %s, %s, %s)
-            """, (str(plane_id), manufacturer, size, purchase_date))
+                INSERT INTO PLANE (PLANE_ID, MANIFACTURER, SIZE, PURCHASE_DATE, BUSINESS_ROWS)
+                VALUES (%s, %s, %s, %s, %s)
+            """, (str(plane_id), manufacturer, size, purchase_date, business_rows))
             
             return plane_id
     
@@ -1956,11 +2014,8 @@ class PlaneManager:
             return planes
 
 
-# ============================================================================
+
 # BACKWARD COMPATIBILITY - Standalone function aliases
-# ============================================================================
-# These functions maintain backward compatibility with code that calls them directly
-# instead of through the class methods.
 
 def generate_seat_map(total_seats):
     """Backward compatible alias for SeatManager.generate_seat_map"""
@@ -2015,9 +2070,9 @@ def lookup_order_by_id_email(order_id, email):
     return OrderManager.lookup_order_by_id_email(order_id, email)
 
 
-# ============================================================================
+
 # BACKWARD COMPATIBILITY - Manager.py function aliases
-# ============================================================================
+
 
 def calculate_flight_duration(origin, destination):
     """Backward compatible alias for AdminFlightManager.calculate_flight_duration"""
@@ -2079,9 +2134,9 @@ def get_flight_details(flight_num):
     """Backward compatible alias for AdminFlightManager.get_flight_details"""
     return AdminFlightManager.get_flight_details(flight_num)
 
-# ============================================================================
+
 # CREW MANAGER
-# ============================================================================
+
 
 class CrewManager:
     """Manages Pilots and Flight Attendants"""
@@ -2141,13 +2196,174 @@ class CrewManager:
             
             return True, "Flight Attendant added successfully!"
 
+    @staticmethod
+    def get_all_crew():
+        """Returns list of all pilots and flight attendants."""
+        crew_list = []
+        with db_cur() as cursor:
+            # Get pilots from PILOT table (original schema)
+            cursor.execute("""
+                SELECT E.EMPLOYEE_ID, E.FIRST_NAME, E.LAST_NAME, E.PHONE_NUM, 'Pilot' as role
+                FROM EMPLOYEE E
+                JOIN PILOT P ON E.EMPLOYEE_ID = P.EMPLOYEE_ID
+                ORDER BY E.FIRST_NAME, E.LAST_NAME
+            """)
+            for row in cursor.fetchall():
+                crew_list.append({
+                    'id': row[0],
+                    'first_name': row[1],
+                    'last_name': row[2],
+                    'phone': row[3],
+                    'role': row[4]
+                })
+            
+            # Also get pilots from PILOTS table (created by add_pilot)
+            try:
+                cursor.execute("""
+                    SELECT E.EMPLOYEE_ID, E.FIRST_NAME, E.LAST_NAME, E.PHONE_NUM, 'Pilot' as role
+                    FROM EMPLOYEE E
+                    JOIN PILOTS P ON E.EMPLOYEE_ID = P.PILOT_ID
+                    WHERE E.EMPLOYEE_ID NOT IN (SELECT EMPLOYEE_ID FROM PILOT)
+                    ORDER BY E.FIRST_NAME, E.LAST_NAME
+                """)
+                for row in cursor.fetchall():
+                    crew_list.append({
+                        'id': row[0],
+                        'first_name': row[1],
+                        'last_name': row[2],
+                        'phone': row[3],
+                        'role': row[4]
+                    })
+            except:
+                pass  # PILOTS table may not exist
+            
+            # Get flight attendants from FLIGHT_ATTENDANT table (original schema)
+            cursor.execute("""
+                SELECT E.EMPLOYEE_ID, E.FIRST_NAME, E.LAST_NAME, E.PHONE_NUM, 'Flight Attendant' as role
+                FROM EMPLOYEE E
+                JOIN FLIGHT_ATTENDANT FA ON E.EMPLOYEE_ID = FA.EMPLOYEE_ID
+                ORDER BY E.FIRST_NAME, E.LAST_NAME
+            """)
+            for row in cursor.fetchall():
+                crew_list.append({
+                    'id': row[0],
+                    'first_name': row[1],
+                    'last_name': row[2],
+                    'phone': row[3],
+                    'role': row[4]
+                })
+            
+            # Also get attendants from FLIGHT_ATTENDANTS table (created by add_attendant)
+            try:
+                cursor.execute("""
+                    SELECT E.EMPLOYEE_ID, E.FIRST_NAME, E.LAST_NAME, E.PHONE_NUM, 'Flight Attendant' as role
+                    FROM EMPLOYEE E
+                    JOIN FLIGHT_ATTENDANTS FA ON E.EMPLOYEE_ID = FA.ATTENDANT_ID
+                    WHERE E.EMPLOYEE_ID NOT IN (SELECT EMPLOYEE_ID FROM FLIGHT_ATTENDANT)
+                    ORDER BY E.FIRST_NAME, E.LAST_NAME
+                """)
+                for row in cursor.fetchall():
+                    crew_list.append({
+                        'id': row[0],
+                        'first_name': row[1],
+                        'last_name': row[2],
+                        'phone': row[3],
+                        'role': row[4]
+                    })
+            except:
+                pass  # FLIGHT_ATTENDANTS table may not exist
+                
+        return crew_list
 
-# ============================================================================
+    @staticmethod
+    def check_crew_deletable(employee_id):
+        """
+        Check if crew member can be deleted.
+        Returns: (can_delete: bool, message: str, latest_flight_date: date or None)
+        """
+        with db_cur() as cursor:
+            # Check if pilot with future flights
+            cursor.execute("""
+                SELECT MAX(F.FILGHT_DATE) 
+                FROM PILOTS_IN_FLIGHT PIF
+                JOIN FLIGHT F ON PIF.FLIGHT_NUM = F.FLIGHT_NUM
+                WHERE PIF.EMPLOYEE_ID = %s 
+                AND F.FILGHT_DATE >= CURDATE()
+                AND F.FLIGHT_STATUS != 'CANCELLED_BY_SYSTEM'
+            """, (employee_id,))
+            result = cursor.fetchone()
+            if result and result[0]:
+                return False, f"Cannot delete - assigned to flights until {result[0].strftime('%d/%m/%Y')}", result[0]
+            
+            # Check if attendant with future flights
+            cursor.execute("""
+                SELECT MAX(F.FILGHT_DATE) 
+                FROM FLIGHT_ATTENDANT_IN_FLIGHT FAIF
+                JOIN FLIGHT F ON FAIF.FLIGHT_NUM = F.FLIGHT_NUM
+                WHERE FAIF.EMPLOYEE_ID = %s 
+                AND F.FILGHT_DATE >= CURDATE()
+                AND F.FLIGHT_STATUS != 'CANCELLED_BY_SYSTEM'
+            """, (employee_id,))
+            result = cursor.fetchone()
+            if result and result[0]:
+                return False, f"Cannot delete - assigned to flights until {result[0].strftime('%d/%m/%Y')}", result[0]
+            
+            return True, "Can be deleted", None
+
+    @staticmethod
+    def delete_crew(employee_id):
+        """Delete a crew member. Returns (success, message)."""
+        can_delete, msg, _ = CrewManager.check_crew_deletable(employee_id)
+        if not can_delete:
+            return False, msg
+        
+        with db_transaction() as cursor:
+            # Delete from PILOT/PILOTS tables (child tables)
+            try:
+                cursor.execute("DELETE FROM PILOT WHERE EMPLOYEE_ID = %s", (employee_id,))
+            except:
+                pass
+            try:
+                cursor.execute("DELETE FROM PILOTS WHERE PILOT_ID = %s", (employee_id,))
+            except:
+                pass
+            
+            # Delete from FLIGHT_ATTENDANT/FLIGHT_ATTENDANTS tables
+            try:
+                cursor.execute("DELETE FROM FLIGHT_ATTENDANT WHERE EMPLOYEE_ID = %s", (employee_id,))
+            except:
+                pass
+            try:
+                cursor.execute("DELETE FROM FLIGHT_ATTENDANTS WHERE ATTENDANT_ID = %s", (employee_id,))
+            except:
+                pass
+            
+            # Delete from EMPLOYEE (parent table)
+            cursor.execute("DELETE FROM EMPLOYEE WHERE EMPLOYEE_ID = %s", (employee_id,))
+            return True, "Crew member deleted successfully"
+
+
+
 # REPORTS MANAGER CLASS - Admin Analytics and Reports
-# ============================================================================
 
 class ReportsManager:
     """Manager class for generating admin reports and statistics."""
+
+    @staticmethod
+    def add_revenue(amount):
+        """
+        Adds revenue to the global revenue counter.
+        Creates the REVENUE_COUNTER table if it doesn't exist.
+        """
+        with db_cur() as cursor:
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS REVENUE_COUNTER (
+                    ID INT PRIMARY KEY DEFAULT 1,
+                    TOTAL_REVENUE DECIMAL(15, 2) DEFAULT 0
+                )
+            """)
+            cursor.execute("INSERT IGNORE INTO REVENUE_COUNTER (ID, TOTAL_REVENUE) VALUES (1, 0)")
+            cursor.execute("UPDATE REVENUE_COUNTER SET TOTAL_REVENUE = TOTAL_REVENUE + %s WHERE ID = 1", (amount,))
 
     @staticmethod
     def get_key_metrics():
@@ -2160,16 +2376,56 @@ class ReportsManager:
         """
         metrics = {
             'total_revenue': 0,
+            'flight_revenue': 0,
+            'cancellation_revenue': 0,
             'total_hours': 0,
             'total_flights': 0,
             'total_customers': 0
         }
         
         with db_cur() as cursor:
-            # Total Revenue (sum of all non-cancelled orders)
-            cursor.execute("SELECT SUM(TOTAL_PRICE) FROM ORDERS WHERE ORDER_STATUS != 'CANCELLED_BY_SYSTEM'")
-            res = cursor.fetchone()
-            metrics['total_revenue'] = float(res[0]) if res and res[0] else 0.0
+            # Total Revenue - consistent with Company Profits:
+            # - Full price for ACTIVE orders
+            # - Cancellation fee for CANCELLED_BY_CUSTOMER
+            # - Nothing for CANCELLED_BY_SYSTEM
+            try:
+                cursor.execute("""
+                    SELECT COALESCE(SUM(
+                        CASE 
+                            WHEN ORDER_STATUS = 'CANCELLED_BY_SYSTEM' THEN 0
+                            WHEN ORDER_STATUS = 'CANCELLED_BY_CUSTOMER' THEN COALESCE(CANCELLATION_FEE, 0)
+                            ELSE CAST(TOTAL_PRICE AS DECIMAL(10,2))
+                        END
+                    ), 0) FROM ORDERS
+                """)
+                res = cursor.fetchone()
+                metrics['total_revenue'] = float(res[0]) if res and res[0] else 0.0
+                
+                # Revenue from flights only (non-cancelled orders)
+                cursor.execute("""
+                    SELECT COALESCE(SUM(CAST(TOTAL_PRICE AS DECIMAL(10,2))), 0) 
+                    FROM ORDERS 
+                    WHERE ORDER_STATUS NOT IN ('CANCELLED_BY_SYSTEM', 'CANCELLED_BY_CUSTOMER')
+                """)
+                res = cursor.fetchone()
+                metrics['flight_revenue'] = float(res[0]) if res and res[0] else 0.0
+                
+                # Revenue from cancellation fees only
+                cursor.execute("""
+                    SELECT COALESCE(SUM(COALESCE(CANCELLATION_FEE, 0)), 0) 
+                    FROM ORDERS 
+                    WHERE ORDER_STATUS = 'CANCELLED_BY_CUSTOMER'
+                """)
+                res = cursor.fetchone()
+                metrics['cancellation_revenue'] = float(res[0]) if res and res[0] else 0.0
+                
+            except:
+                # Fallback if CANCELLATION_FEE column doesn't exist
+                cursor.execute("SELECT SUM(TOTAL_PRICE) FROM ORDERS WHERE ORDER_STATUS NOT IN ('CANCELLED_BY_SYSTEM', 'CANCELLED_BY_CUSTOMER')")
+                res = cursor.fetchone()
+                metrics['total_revenue'] = float(res[0]) if res and res[0] else 0.0
+                metrics['flight_revenue'] = metrics['total_revenue']
+                metrics['cancellation_revenue'] = 0.0
 
             # Total Flight Hours (sum of duration of flights that have passed)
             cursor.execute("""
@@ -2191,6 +2447,50 @@ class ReportsManager:
             cursor.execute("SELECT COUNT(*) FROM REGISTERED_CUSTOMER")
             res = cursor.fetchone()
             metrics['total_customers'] = int(res[0]) if res and res[0] else 0
+
+            # Total Orders
+            cursor.execute("SELECT COUNT(*) FROM ORDERS WHERE ORDER_STATUS NOT IN ('CANCELLED_BY_SYSTEM', 'CANCELLED_BY_CUSTOMER')")
+            res = cursor.fetchone()
+            metrics['total_orders'] = int(res[0]) if res and res[0] else 0
+            
+            # Average Order Value
+            if metrics['total_orders'] > 0 and metrics['flight_revenue'] > 0:
+                metrics['avg_order_value'] = round(metrics['flight_revenue'] / metrics['total_orders'], 2)
+            else:
+                metrics['avg_order_value'] = 0
+            
+            # Guest vs Registered breakdown
+            cursor.execute("SELECT COUNT(*) FROM ORDERS WHERE CUSTOMER_TYPE = 'GUEST' AND ORDER_STATUS NOT IN ('CANCELLED_BY_SYSTEM', 'CANCELLED_BY_CUSTOMER')")
+            res = cursor.fetchone()
+            metrics['guest_orders'] = int(res[0]) if res and res[0] else 0
+            
+            cursor.execute("SELECT COUNT(*) FROM ORDERS WHERE CUSTOMER_TYPE = 'REGISTERED' AND ORDER_STATUS NOT IN ('CANCELLED_BY_SYSTEM', 'CANCELLED_BY_CUSTOMER')")
+            res = cursor.fetchone()
+            metrics['registered_orders'] = int(res[0]) if res and res[0] else 0
+            
+            # Fleet Size (total planes)
+            cursor.execute("SELECT COUNT(*) FROM PLANE")
+            res = cursor.fetchone()
+            metrics['fleet_size'] = int(res[0]) if res and res[0] else 0
+            
+            # Total Crew Count
+            cursor.execute("SELECT COUNT(*) FROM PILOT")
+            res = cursor.fetchone()
+            pilot_count = int(res[0]) if res and res[0] else 0
+            
+            cursor.execute("SELECT COUNT(*) FROM FLIGHT_ATTENDANT")
+            res = cursor.fetchone()
+            attendant_count = int(res[0]) if res and res[0] else 0
+            
+            metrics['total_pilots'] = pilot_count
+            metrics['total_attendants'] = attendant_count
+            metrics['total_crew'] = pilot_count + attendant_count
+            
+            # Revenue per Flight Hour
+            if metrics['total_hours'] > 0:
+                metrics['revenue_per_hour'] = round(metrics['total_revenue'] / metrics['total_hours'], 2)
+            else:
+                metrics['revenue_per_hour'] = 0
 
         return metrics
 
@@ -2285,6 +2585,196 @@ class ReportsManager:
         return data
 
     @staticmethod
+    def get_data_conclusions(revenue_data, flight_stats, top_destinations):
+        """
+        Generates textual conclusions and insights based on the data.
+        Returns a list of dicts: {'icon': '📈', 'title': 'Revenue Growth', 'text': '...', 'type': 'positive/negative/neutral'}
+        """
+        insights = []
+
+        # 1. Revenue Trend Analysis
+        if len(revenue_data) >= 2:
+            current_month = revenue_data[0]['revenue']
+            last_month = revenue_data[1]['revenue']
+            
+            if current_month > last_month * 1.1:
+                insights.append({
+                    'icon': '📈',
+                    'title': 'Revenue Growth',
+                    'text': f"Revenue is up compared to last month. Strong financial performance trend.",
+                    'type': 'positive'
+                })
+            elif current_month < last_month * 0.9:
+                insights.append({
+                    'icon': '📉',
+                    'title': 'Revenue Dip',
+                    'text': f"Revenue has decreased compared to last month. Consider promotional campaigns.",
+                    'type': 'negative'
+                })
+            else:
+                insights.append({
+                    'icon': '📊',
+                    'title': 'Stable Revenue',
+                    'text': "Revenue remains stable consistent with previous month's performance.",
+                    'type': 'neutral'
+                })
+
+        # 2. Occupancy Efficiency
+        if flight_stats['avg_occupancy'] > 85:
+            insights.append({
+                'icon': '🔥',
+                'title': 'High Efficiency',
+                'text': f"Fleet is operating at high efficiency with {flight_stats['avg_occupancy']}% average occupancy.",
+                'type': 'positive'
+            })
+        elif flight_stats['avg_occupancy'] < 50:
+            insights.append({
+                'icon': '⚠️',
+                'title': 'Low Occupancy',
+                'text': f"Average occupancy is low ({flight_stats['avg_occupancy']}%). Consider route optimization.",
+                'type': 'negative'
+            })
+
+        # 3. Reliability Check
+        if flight_stats['cancellation_rate'] > 15:
+            insights.append({
+                'icon': '🚨',
+                'title': 'High Cancellation Rate',
+                'text': f"Cancellation rate is {flight_stats['cancellation_rate']}%. Immediate operational review recommended.",
+                'type': 'negative'
+            })
+        elif flight_stats['cancellation_rate'] < 5:
+             insights.append({
+                'icon': '✅',
+                'title': 'High Reliability',
+                'text': "Flight operations are running smoothly with minimal cancellations.",
+                'type': 'positive'
+            })
+
+        # 4. Top Destination Insight
+        if top_destinations:
+            top_city = top_destinations[0]['city']
+            insights.append({
+                'icon': '🏆',
+                'title': 'Market Leader',
+                'text': f"<b>{top_city}</b> is the top performing destination. Consider increasing frequency on this route.",
+                'type': 'positive'
+            })
+
+        return insights
+
+    @staticmethod
+    def get_bookings_cancellation_trend():
+        """
+        Returns monthly data for bookings vs cancellations for the last 6 months.
+        """
+        data = []
+        with db_cur() as cursor:
+            # Check if we have data first
+            cursor.execute("SELECT COUNT(*) FROM ORDERS")
+            if cursor.fetchone()[0] == 0:
+                return []
+                
+            # Get last 6 months data
+            cursor.execute("""
+                SELECT 
+                    DATE_FORMAT(CREATION_DATE, '%b') as month_name,
+                    DATE_FORMAT(CREATION_DATE, '%Y-%m') as sort_key,
+                    COUNT(*) as total_bookings,
+                    SUM(CASE WHEN ORDER_STATUS IN ('CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_SYSTEM') THEN 1 ELSE 0 END) as cancellations
+                FROM ORDERS
+                WHERE CREATION_DATE >= DATE_SUB(CURDATE(), INTERVAL 6 MONTH)
+                GROUP BY sort_key, month_name
+                ORDER BY sort_key ASC
+            """)
+            results = cursor.fetchall()
+            
+            # If no results (e.g. no orders in last 6 months but table not empty), return empty list or dummy?
+            # Better to return empty list and handle in template
+            for row in results:
+                data.append({
+                    'month': row[0],
+                    'bookings': int(row[2]),
+                    'cancellations': int(row[3] if row[3] else 0)
+                })
+        return data
+
+    @staticmethod
+    def get_flight_status_distribution():
+        """Returns distribution of flights by status."""
+        data = []
+        with db_cur() as cursor:
+            cursor.execute("""
+                SELECT FLIGHT_STATUS, COUNT(*) 
+                FROM FLIGHT 
+                WHERE FILGHT_DATE < CURDATE() + INTERVAL 1 MONTH -- Include recent past and near future
+                GROUP BY FLIGHT_STATUS
+            """)
+            
+            status_map = {}
+            total = 0
+            
+            for row in cursor.fetchall():
+                raw_status = row[0]
+                count = int(row[1])
+                
+                # Consolidate statuses
+                if raw_status in ['ACTIVE', 'ON_TIME', 'DELAYED']:
+                    label = 'Active'
+                elif raw_status in ['LANDED', 'ARRIVED']:
+                    label = 'Completed'
+                elif raw_status in ['CANCELLED', 'CANCELLED_BY_SYSTEM']:
+                    label = 'Cancelled'
+                else:
+                    label = 'Other'
+                    
+                status_map[label] = status_map.get(label, 0) + count
+                total += count
+            
+            # Format for chart
+            colors = {'Active': '#3498db', 'Completed': '#2ecc71', 'Cancelled': '#e74c3c', 'Other': '#95a5a6'}
+            for label, count in status_map.items():
+                if total > 0:
+                    data.append({
+                        'label': label,
+                        'count': count,
+                        'percentage': round((count / total) * 100, 1),
+                        'color': colors.get(label, '#95a5a6')
+                    })
+                    
+        return data
+
+    @staticmethod
+    def get_customer_revenue_distribution():
+        """Returns revenue split by Guest vs Registered."""
+        data = []
+        with db_cur() as cursor:
+             cursor.execute("""
+                SELECT CUSTOMER_TYPE, SUM(TOTAL_PRICE)
+                FROM ORDERS
+                WHERE ORDER_STATUS != 'CANCELLED_BY_SYSTEM'
+                GROUP BY CUSTOMER_TYPE
+             """)
+             
+             results = cursor.fetchall()
+             total_rev = sum([float(r[1] or 0) for r in results])
+             
+             colors = {'REGISTERED': '#9b59b6', 'GUEST': '#f1c40f'}
+             
+             for row in results:
+                 c_type = row[0]
+                 rev = float(row[1] or 0)
+                 if total_rev > 0:
+                     data.append({
+                         'label': 'Member' if c_type == 'REGISTERED' else 'Guest',
+                         'value': rev,
+                         'percentage': round((rev / total_rev) * 100, 1),
+                         'color': colors.get(c_type, '#bdc3c7')
+                     })
+                     
+        return data
+
+    @staticmethod
     def get_flight_stats():
         """
         Returns flight-related statistics:
@@ -2373,5 +2863,4 @@ class ReportsManager:
                 LIMIT 5
             """)
             return [{'origin': row[0], 'destination': row[1], 'count': row[2]} for row in cursor.fetchall()]
-
 
